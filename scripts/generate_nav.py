@@ -74,6 +74,10 @@ for mi in MIS:
 sh = data["ARK"].query("code == 'ARK-SH'").set_index("date")["nav"].pct_change()
 corr = sh.corr(ihsg.pct_change().reindex(sh.index))
 
+# ---- simpan NAB bersih (sebelum masalah ditanam); dipakai generator OLTP untuk harga eksekusi reksa dana
+pd.concat(data.values())[["date", "code", "nav", "aum"]].sort_values(["date", "code"]).to_csv(
+    DATA_DIR / "raw" / "nav_clean.csv", index=False)
+
 # ---- masalah data yang sengaja ditanam (posisi tetap, bukan acak, supaya kunci jawaban pasti)
 def nth_day(mi, ym, n):
     d = data[mi][data[mi]["date"].dt.strftime("%Y-%m") == ym]["date"].drop_duplicates().sort_values()

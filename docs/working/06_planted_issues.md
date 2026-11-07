@@ -13,3 +13,19 @@ Saham penyusun dana SH (10 per MI, bobot acak Dirichlet):
 - ARK-SH: BBRI.JK, ARTO.JK, TOWR.JK, UNTR.JK, UNVR.JK, ICBP.JK, INDF.JK, ANTM.JK, MEDC.JK, JSMR.JK
 - BNT-SH: BBRI.JK, ASII.JK, ICBP.JK, INDF.JK, KLBF.JK, AMRT.JK, ACES.JK, INCO.JK, PGAS.JK, JSMR.JK
 - LTR-SH: BBCA.JK, BRIS.JK, ARTO.JK, TLKM.JK, ISAT.JK, UNVR.JK, INCO.JK, SMGR.JK, INKP.JK, JSMR.JK
+
+## OLTP (generate_history.py, seed 20260101)
+
+| Masalah | Jumlah |
+|---|---|
+| TRADE_GANDA | 4,903 |
+| CHANNEL_KOSONG | 3,218 |
+| EMAIL_TIDAK_VALID | 200 |
+| VARIASI_KOTA | 100 |
+| MUTASI_NEGATIF | 50 |
+| STRUCTURING | 38 |
+| ORDER_TAHUN_2030 | 30 |
+| PASS_THROUGH | 25 |
+| HARGA_TRADE_NOL | 20 |
+
+ID baris lengkap ada di `06_planted_oltp_ids.csv`.
