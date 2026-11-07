@@ -1,0 +1,44 @@
+name: quantberg
+
+services:
+  oltp:
+    image: postgres:16
+    container_name: qb_oltp
+    environment:
+      POSTGRES_USER: qb_admin
+      POSTGRES_PASSWORD: ${QB_OLTP_PASSWORD}
+      POSTGRES_DB: qb_oltp
+      TZ: Asia/Jakarta
+    ports:
+      - "5433:5432"
+    volumes:
+      - qb_oltp_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U qb_admin -d qb_oltp" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  dw:
+    image: postgres:16
+    container_name: qb_dw
+    command: >
+      postgres -c shared_buffers=512MB -c work_mem=64MB -c maintenance_work_mem=256MB -c max_wal_size=4GB
+    environment:
+      POSTGRES_USER: qb_admin
+      POSTGRES_PASSWORD: ${QB_DW_PASSWORD}
+      POSTGRES_DB: qb_dw
+      TZ: Asia/Jakarta
+    ports:
+      - "5434:5432"
+    volumes:
+      - qb_dw_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U qb_admin -d qb_dw" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  qb_oltp_data:
+  qb_dw_data:
