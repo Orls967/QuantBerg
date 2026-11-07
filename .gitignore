@@ -6,3 +6,5 @@ logs/
 data/raw/
 data/out/
 .DS_Store
+.env.local
+exports/
