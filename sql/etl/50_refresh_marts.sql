@@ -19,7 +19,7 @@ FROM (
                RANGE BETWEEN interval '7 days' PRECEDING AND CURRENT ROW)) s
 WHERE cnt_7d >= 3 AND sum_7d >= 500000000 AND max_7d < 500000000;
 
--- PASS_THROUGH: top-up >= Rp100 juta lalu tarik >= 90% nominalnya dalam 3 hari tanpa transaksi di antaranya
+-- PASS_THROUGH: top-up >= Rp100 juta lalu tarik >= 90 persen nominalnya dalam 3 hari tanpa transaksi di antaranya
 INSERT INTO mart.compliance_alerts (rule_code, sensitivity, customer_id, alert_date, amount_idr, detail)
 SELECT 'PASS_THROUGH', 'AML', c.customer_id, w.created_at::date, w.amount_idr,
        'Top-up ' || t.amount_idr || ' ditarik ' || w.amount_idr || ' dalam ' ||

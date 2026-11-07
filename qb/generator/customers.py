@@ -34,9 +34,9 @@ END_TS = np.datetime64("2026-09-28T18:00:00")
 
 
 def monthly_registrations(scale):
-    """Pendaftaran baru per bulan. N(t) logistik 4.000 -> 60.000; bulan promo x1,8 dan
+    """Pendaftaran baru per bulan. N(t) logistik 4.000 -> ±61.700; bulan promo x1,8 dan
     tambahan itu diambil dari 2 bulan sesudahnya supaya total tetap."""
-    n = np.round(64000 / (1 + 15 * np.exp(-0.07965 * np.arange(N_MONTHS))))
+    n = np.round(66000 / (1 + 15.5 * np.exp(-0.07965 * np.arange(N_MONTHS))))
     base = np.diff(n, prepend=0.0)
     regs = base.copy()
     for p in PROMO_IDX:

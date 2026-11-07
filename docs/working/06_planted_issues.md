@@ -18,12 +18,12 @@ Saham penyusun dana SH (10 per MI, bobot acak Dirichlet):
 
 | Masalah | Jumlah |
 |---|---|
-| TRADE_GANDA | 4,903 |
-| CHANNEL_KOSONG | 3,218 |
+| TRADE_GANDA | 4,958 |
+| CHANNEL_KOSONG | 3,240 |
 | EMAIL_TIDAK_VALID | 200 |
 | VARIASI_KOTA | 100 |
 | MUTASI_NEGATIF | 50 |
-| STRUCTURING | 38 |
+| STRUCTURING | 39 |
 | ORDER_TAHUN_2030 | 30 |
 | PASS_THROUGH | 25 |
 | HARGA_TRADE_NOL | 20 |
