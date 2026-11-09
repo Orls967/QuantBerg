@@ -6,6 +6,7 @@ from qb.db import dw
 PRICES = DATA_DIR / "raw" / "prices"
 NAV_DIR = DATA_DIR / "raw" / "nav"
 FX_FILE = DATA_DIR / "raw" / "fx" / "usd_idr.csv"
+FX_DAILY = DATA_DIR / "raw" / "fx" / "daily"
 REF_FILE = DATA_DIR / "reference" / "master_reference.xlsx"
 
 NAV_FORMATS = {   # format tiap MI sesuai scripts/generate_nav.py
@@ -42,9 +43,23 @@ def read_prices(price_from, we) -> pd.DataFrame:
         df = pd.read_csv(f, dtype=str)
         df["symbol"], df["source_file"] = _symbol(f.stem), f.name
         frames.append(df)
+    for f in sorted((PRICES / "daily").glob("*.csv")):          # file harian dari DAG (symbol sudah dipetakan)
+        df = pd.read_csv(f, dtype=str)
+        df["source_file"] = f"daily/{f.name}"
+        frames.append(df)
     df = pd.concat(frames, ignore_index=True)
+    df = df.drop_duplicates(["symbol", "date"], keep="last")    # file harian saling tumpang tindih (d-5..d)
     df = df[(df["date"] >= price_from[:10]) & (df["date"] < we[:10])]
     return df[["symbol", "date", "open", "high", "low", "close", "adj_close", "volume", "source_file"]]
+
+
+def read_daily_prices(d) -> pd.DataFrame:
+    """Harga satu tanggal dari file harian (kosong jika hari libur / belum diunduh)."""
+    frames = [pd.read_csv(f, dtype=str) for f in sorted((PRICES / "daily").glob("*.csv"))]
+    if not frames:
+        return pd.DataFrame(columns=["symbol", "date", "open", "high", "low", "close", "adj_close", "volume"])
+    df = pd.concat(frames).drop_duplicates(["symbol", "date"], keep="last")
+    return df[df["date"] == str(d)]
 
 
 def read_nav(price_from, we) -> pd.DataFrame:
@@ -63,9 +78,12 @@ def read_nav(price_from, we) -> pd.DataFrame:
 
 
 def read_fx(price_from, we) -> pd.DataFrame:
-    df = pd.read_csv(FX_FILE, dtype=str)[["date", "currency", "idr_per_unit"]]
+    cols = ["date", "currency", "idr_per_unit"]
+    frames = [pd.read_csv(FX_FILE, dtype=str)[cols]]
+    frames += [pd.read_csv(f, dtype=str)[cols] for f in sorted(FX_DAILY.glob("*.csv"))]
+    df = pd.concat(frames, ignore_index=True)
     df["date"] = df["date"].str[:10]
-    df = df.drop_duplicates(["currency", "date"], keep="last")   # cacat unduhan kurs, bukan data kotor tanaman
+    df = df.drop_duplicates(["currency", "date"], keep="last")   # file harian tumpang tindih; juga cacat unduhan kurs
     return df[(df["date"] >= price_from[:10]) & (df["date"] < we[:10])]
 
 

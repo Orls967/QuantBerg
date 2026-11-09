@@ -19,7 +19,7 @@ FROM (
                RANGE BETWEEN interval '7 days' PRECEDING AND CURRENT ROW)) s
 WHERE cnt_7d >= 3 AND sum_7d >= 500000000 AND max_7d < 500000000;
 
--- PASS_THROUGH: top-up >= Rp100 juta lalu tarik >= 90 persen nominalnya dalam 3 hari tanpa transaksi di antaranya
+-- PASS_THROUGH: top-up >= Rp100 juta lalu tarik >= 90 persen nominalnya paling lambat 3 hari kalender setelahnya, tanpa transaksi di antaranya
 INSERT INTO mart.compliance_alerts (rule_code, sensitivity, customer_id, alert_date, amount_idr, detail)
 SELECT 'PASS_THROUGH', 'AML', c.customer_id, w.created_at::date, w.amount_idr,
        'Top-up ' || t.amount_idr || ' ditarik ' || w.amount_idr || ' dalam ' ||
@@ -27,7 +27,7 @@ SELECT 'PASS_THROUGH', 'AML', c.customer_id, w.created_at::date, w.amount_idr,
 FROM edw.fact_cash_movement t
 JOIN edw.dim_cash_profile tp ON tp.cash_profile_sk = t.cash_profile_sk AND tp.movement_type = 'TOPUP' AND tp.status = 'SUCCESS'
 JOIN edw.dim_customer c ON c.customer_sk = t.customer_sk
-JOIN edw.fact_cash_movement w ON w.created_at > t.created_at AND w.created_at <= t.created_at + interval '3 days'
+JOIN edw.fact_cash_movement w ON w.created_at > t.created_at AND w.created_at::date <= t.created_at::date + 3
 JOIN edw.dim_cash_profile wp ON wp.cash_profile_sk = w.cash_profile_sk AND wp.movement_type = 'WITHDRAW' AND wp.status = 'SUCCESS'
 JOIN edw.dim_customer cw ON cw.customer_sk = w.customer_sk AND cw.customer_id = c.customer_id
 WHERE t.amount_idr >= 100000000 AND w.amount_idr >= 0.9 * t.amount_idr

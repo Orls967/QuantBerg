@@ -125,7 +125,7 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO int.cash_movements
 SELECT s.movement_id::bigint, s.account_id::bigint, a.customer_id, s.movement_type, s.amount::numeric,
-       s.bank_code, s.channel_code, s.status, s.created_at::timestamptz, s.updated_at::timestamptz
+       upper(btrim(s.bank_code)), s.channel_code, s.status, s.created_at::timestamptz, s.updated_at::timestamptz
 FROM stg.cash_movements s
 LEFT JOIN int.accounts a ON a.account_id = s.account_id::bigint
 WHERE s.amount::numeric > 0
@@ -169,8 +169,8 @@ ORDER BY i.instrument_id, s.date::date, s.source_file
 ON CONFLICT (instrument_id, date) DO UPDATE SET close = EXCLUDED.close, adj_close = EXCLUDED.adj_close,
   is_price_estimated = false, source = EXCLUDED.source;
 
--- lonjakan NAV mustahil (outlier satu hari): dana pasar uang/pendapatan tetap naik/turun > 5 persen
--- lalu berbalik > 5 persen keesokan harinya -> karantina lalu hapus (nanti diisi carry-forward)
+-- lonjakan NAV mustahil (outlier satu hari): dana pasar uang/pendapatan tetap naik/turun > 5%
+-- lalu berbalik > 5% keesokan harinya -> karantina lalu hapus (nanti diisi carry-forward)
 WITH j AS (
   SELECT x.* FROM (
     SELECT p.instrument_id, p.date, p.close,
