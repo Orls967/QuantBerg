@@ -44,7 +44,7 @@ def qb_initial_load():
     def export_csv(b): return t.export_csv(b)
 
     @task
-    def close_batch(b): t.close_batch(b)
+    def close_batch(b): t.close_batch(b, w=t.initial_window())
 
     b = open_batch()
     x, f = extract_oltp(b), load_files(b)

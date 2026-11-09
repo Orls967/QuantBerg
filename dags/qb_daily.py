@@ -102,12 +102,12 @@ def qb_daily():
         def export_csv(b): return t.export_csv(b)
 
         @task
-        def close_batch(b): t.close_batch(b)
+        def close_batch(w, b): t.close_batch(b, w=w)
 
         b = open_batch(w)
         x, f = extract_oltp(w, b), load_files(w, b)
         i, q, dm, fc = stg_to_int(w, b), dq_checks(w, b), dims(w, b), facts(w, b)
-        ps, rm, ex, cb = portfolio_snapshot(w, b), refresh_marts(b), export_csv(b), close_batch(b)
+        ps, rm, ex, cb = portfolio_snapshot(w, b), refresh_marts(b), export_csv(b), close_batch(w, b)
         [x, f] >> i >> q >> dm >> fc >> ps >> rm >> ex >> cb
 
     w = resolve_window()

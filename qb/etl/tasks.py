@@ -61,25 +61,9 @@ def refresh_marts(b):
 
 
 def dq_checks(w, b):
-    """Cek kritis sederhana (Fase 8 menambah cek lain). Hasil dicatat di audit.dq_result; gagal kritis = hentikan run."""
-    from qb.db import dw
-    checks = [
-        ("harga_trade_positif", "int.trades", "CRITICAL", "SELECT count(*) FROM int.trades WHERE price <= 0"),
-        ("trade_punya_order", "int.trades", "CRITICAL",
-         "SELECT count(*) FROM int.trades t WHERE NOT EXISTS (SELECT 1 FROM int.orders o WHERE o.order_id = t.order_id)"),
-        ("order_punya_nasabah", "int.orders", "WARN", "SELECT count(*) FROM int.orders WHERE customer_id IS NULL"),
-    ]
-    failed = []
-    with dw() as c:
-        for name, table, sev, q in checks:
-            n = c.execute(q, {}).fetchone()[0]
-            c.execute("INSERT INTO audit.dq_result (batch_id, check_name, table_name, severity, failed_rows, passed) "
-                      "VALUES (%(b)s, %(n)s, %(t)s, %(s)s, %(f)s, %(p)s)",
-                      {"b": b, "n": name, "t": table, "s": sev, "f": n, "p": n == 0})
-            if n and sev == "CRITICAL":
-                failed.append(name)
-    if failed:
-        raise RuntimeError(f"cek DQ kritis gagal: {failed}")
+    """Cek DQ tahap post_int (rekonsiliasi stg -> int, harga, email, karantina). Lihat qb/dq/checks.py."""
+    from qb.dq.checks import run
+    run("post_int", w, b)
 
 
 EXCLUDE_EXPORT = {"compliance_alerts", "portfolio_performance_customer"}    # AML dan data per nasabah tidak diekspor
@@ -107,8 +91,12 @@ def export_csv(b) -> list:
     return done
 
 
-def close_batch(b, extra=None):
+def close_batch(b, extra=None, w=None):
+    """Cek DQ tahap close (fakta vs int, porsi unknown, unit negatif), lalu tandai batch SUCCESS."""
     from qb.db import dw
+    if w is not None:
+        from qb.dq.checks import run
+        run("close", w, b)
     with dw() as c:
         counts = {f"quarantine.{r[0]}": r[1] for r in c.execute(
             "SELECT reason, count(*) FROM audit.dq_quarantine WHERE batch_id = %(b)s GROUP BY 1", {"b": b}).fetchall()}
