@@ -55,6 +55,7 @@ from qb.app.ui import (
     render_loading_skeleton,
     render_page_header,
     render_paginated_table_with_csv,
+    run_detail_search,
     render_period_filter_bar,
     render_section_table,
 )
@@ -255,7 +256,11 @@ def _render_fee_mode(session: AuthSession, palette: ThemePalette, min_d, max_d, 
         )
         eff_search = search_q.strip()
         try:
-            detail_df = fetch_fee_detail(session.conn, session.roles, start_date, end_date, search=eff_search)
+            detail_df, disp = run_detail_search(
+                lambda q: fetch_fee_detail(session.conn, session.roles, start_date, end_date, search=q),
+                lambda df: _format_fee_df(df, data_until=data_until),
+                eff_search,
+            )
         except DataAccessError:
             st.error(t("common.db_error", lang=lang))
             return
@@ -263,7 +268,6 @@ def _render_fee_mode(session: AuthSession, palette: ThemePalette, min_d, max_d, 
         if detail_df.empty:
             st.info(t("common.no_data", lang=lang))
         else:
-            disp = _format_fee_df(detail_df, data_until=data_until)
             csv_bytes = render_paginated_table_with_csv(
                 display_df=disp,
                 raw_df=detail_df,
@@ -389,10 +393,12 @@ def _render_marketing_promo_mode(session: AuthSession, palette: ThemePalette, mi
                 key="fee_mkt_search",
             )
         try:
-            if source_choice == "promo":
-                detail_df = fetch_promo_uplift(session.conn, session.roles, start_date, end_date, search=search_q)
-            else:
-                detail_df = fetch_churn_cohort_detail(session.conn, session.roles, start_date, end_date, search=search_q)
+            mkt_fetch = fetch_promo_uplift if source_choice == "promo" else fetch_churn_cohort_detail
+            detail_df, disp = run_detail_search(
+                lambda q: mkt_fetch(session.conn, session.roles, start_date, end_date, search=q),
+                lambda df: _format_marketing_df(df, source_choice, data_until=data_until),
+                search_q,
+            )
         except DataAccessError:
             st.error(t("common.db_error", lang=lang))
             return
@@ -400,7 +406,6 @@ def _render_marketing_promo_mode(session: AuthSession, palette: ThemePalette, mi
         if detail_df.empty:
             st.info(t("common.no_data", lang=lang))
         else:
-            disp = _format_marketing_df(detail_df, source_choice, data_until=data_until)
             csv_bytes = render_paginated_table_with_csv(
                 display_df=disp,
                 raw_df=detail_df,

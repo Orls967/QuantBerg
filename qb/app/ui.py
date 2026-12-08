@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import math
+import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -15,7 +16,12 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from qb.app.data import resolve_global_data_until, resolve_global_freshness
+from qb.app.data import (
+    MAX_DETAIL_ROWS,
+    detail_total_rows,
+    resolve_global_data_until,
+    resolve_global_freshness,
+)
 from qb.app.i18n import (
     MONTH_ABBR,
     _parse_date_like,
@@ -73,6 +79,104 @@ def paginate_dataframe(df: pd.DataFrame, page: int = 1, page_size: int = PAGE_SI
 
 
 # =========================================================================
+# Perbaikan 12b butir 1: pencarian tabel detail pada teks yang tampil
+# =========================================================================
+
+_SEARCH_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def normalize_search_text(value: Any) -> str:
+    """Teks sel/kueri untuk pencocokan: tanpa tag HTML, spasi dirapatkan, huruf kecil (casefold)."""
+    if value is None:
+        return ""
+    try:
+        if pd.isna(value):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    text = html.unescape(_SEARCH_TAG_RE.sub(" ", str(value)))
+    return " ".join(text.split()).casefold()
+
+
+def display_search_mask(display_df: pd.DataFrame, raw_df: pd.DataFrame | None, query: str | None) -> list[bool]:
+    """Mask posisi baris: cocok bila teks TAMPIL atau nilai mentah (sebagai string) memuat kueri.
+
+    Tidak peka huruf besar/kecil; spasi awal/akhir kueri diabaikan. display_df dan raw_df harus
+    sejajar per posisi baris (formatter tabel detail tidak mengubah urutan/jumlah baris).
+    """
+    n = len(display_df)
+    q = normalize_search_text(query)
+    if not q:
+        return [True] * n
+    mask = [False] * n
+    frames = [display_df]
+    if raw_df is not None and len(raw_df) == n:
+        frames.append(raw_df)
+    for frame in frames:
+        for col in frame.columns:
+            for i, val in enumerate(frame[col].tolist()):
+                if not mask[i] and q in normalize_search_text(val):
+                    mask[i] = True
+    return mask
+
+
+def filter_by_display_text(
+    display_df: pd.DataFrame, raw_df: pd.DataFrame, query: str | None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Saring pasangan (tampil, mentah) dengan display_search_mask; urutan baris dipertahankan."""
+    mask = display_search_mask(display_df, raw_df, query)
+    disp = display_df[mask].reset_index(drop=True)
+    raw = raw_df[mask].reset_index(drop=True)
+    raw.attrs = dict(raw_df.attrs)
+    raw.attrs["total_rows"] = len(raw)
+    return disp, raw
+
+
+def run_detail_search(
+    fetch: Callable[[str | None], pd.DataFrame],
+    formatter: Callable[[pd.DataFrame], pd.DataFrame],
+    query: str | None,
+    limit: int = MAX_DETAIL_ROWS,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Satu implementasi pencarian untuk SEMUA tabel detail. Mengembalikan (raw_df, display_df).
+
+    - Tanpa kueri: fetch(None) apa adanya.
+    - Dengan kueri: baris jendela filter diambil tanpa pencarian SQL lalu disaring pada teks yang
+      tampil (tanggal/bulan/angka/label terformat) ATAU nilai mentahnya. Bila jendela terpotong
+      LIMIT, hasil ditambah pencarian SQL lama (nilai mentah, cakupan penuh) agar baris lama tetap
+      ditemukan. Duplikat dibuang; urutan mengikuti urutan sumber.
+    """
+    q = (query or "").strip()
+    if not q:
+        raw = fetch(None)
+        return raw, (formatter(raw) if not raw.empty else pd.DataFrame())
+
+    base = fetch(None)
+    parts: list[pd.DataFrame] = []
+    base_complete = True
+    if not base.empty:
+        _, base_hit = filter_by_display_text(formatter(base), base, q)
+        parts.append(base_hit)
+        base_complete = detail_total_rows(base) <= len(base)
+    server_total = 0
+    if not base_complete:
+        server = fetch(q)
+        server_total = detail_total_rows(server)
+        parts.append(server)
+    parts = [p for p in parts if not p.empty]
+    if not parts:
+        empty = base.iloc[0:0].copy()
+        empty.attrs["total_rows"] = 0
+        return empty, pd.DataFrame()
+    combined = pd.concat(parts, ignore_index=True)
+    combined = combined[~combined.astype(str).duplicated()].reset_index(drop=True)
+    total = len(combined) if base_complete else max(server_total, len(combined))
+    combined = combined.head(max(1, int(limit))).copy()
+    combined.attrs["total_rows"] = total
+    return combined, formatter(combined)
+
+
+# =========================================================================
 # B5: Lencana kesegaran data, sapaan waktu, dan rentang cepat
 # =========================================================================
 
@@ -102,6 +206,25 @@ def compute_freshness_status(latest_date: date | None, today: date | None = None
 
 JAKARTA_TZ = ZoneInfo("Asia/Jakarta")
 
+# Perbaikan 12b butir 3: mode demo beku (ETL harian sengaja dimatikan menjelang presentasi)
+DEMO_FROZEN_ENV = "QB_APP_DEMO_FROZEN"
+
+
+def is_demo_frozen(env: Any = None) -> bool:
+    """True hanya bila env QB_APP_DEMO_FROZEN bernilai persis '1' (bawaan: mati)."""
+    source = os.environ if env is None else env
+    return str(source.get(DEMO_FROZEN_ENV, "") or "").strip() == "1"
+
+
+def demo_frozen_lag_days(data_until: date | None, last_success_at: datetime | None) -> int | None:
+    """Keterlambatan data dihitung terhadap tanggal run sukses terakhir (WIB), bukan hari ini."""
+    if data_until is None or last_success_at is None:
+        return None
+    if isinstance(data_until, datetime):
+        data_until = data_until.date()
+    local = last_success_at.astimezone(JAKARTA_TZ) if last_success_at.tzinfo else last_success_at
+    return max(0, (local.date() - data_until).days)
+
 
 def format_jakarta_timestamp(dt: datetime | None, lang: str | None = None) -> str | None:
     """Format timestamp batch ETL terakhir ke zona Asia/Jakarta ('01 Des 2026 02:58' / 'Dec 01, 2026 02:58')."""
@@ -118,8 +241,12 @@ def build_freshness_badge_html(
     lang: str | None = None,
     today: date | None = None,
     last_success_at: datetime | None = None,
+    demo_frozen: bool | None = None,
 ) -> str:
     """Bangun HTML lencana kesegaran data dengan titik berdenyut (hijau/kuning/merah).
+
+    Perbaikan 12b butir 3: bila mode demo beku aktif (env QB_APP_DEMO_FROZEN=1), lencana netral
+    'Data s.d. {tanggal} · dibekukan untuk demo' menggantikan status merah 'Terlambat N hari'.
 
     Perbaikan 10 butir 10: menampilkan tanggal cakupan data (data_until apa adanya, tanpa -1 hari)
     dan waktu pembaruan terakhir (last_success_at, zona Asia/Jakarta) di tooltip & teks kecil.
@@ -127,7 +254,15 @@ def build_freshness_badge_html(
     active = lang or get_lang()
     st_info = compute_freshness_status(latest_date, today=today)
     fr = palette.freshness
-    if st_info.level == "unknown" or st_info.latest_date is None:
+    frozen = is_demo_frozen() if demo_frozen is None else bool(demo_frozen)
+    level_attr = st_info.level
+    if frozen and st_info.latest_date is not None:
+        date_text = fmt_date(st_info.latest_date, lang=active)
+        css_cls = "qb-freshness-neutral"
+        dot_color = palette.text_muted
+        label = t("freshness.frozen_demo", lang=active, date=date_text)
+        level_attr = "frozen"
+    elif st_info.level == "unknown" or st_info.latest_date is None:
         date_text = "-"
         css_cls = "qb-freshness-warn"
         dot_color = fr.warn_dot
@@ -162,7 +297,7 @@ def build_freshness_badge_html(
     title_attr = f' title="{html.escape(f"{label} · {sub_label}" if sub_label else label)}"'
     sub_html = f'<span class="qb-freshness-sub">· {html.escape(sub_label)}</span>' if sub_label else ""
     return (
-        f'<div class="qb-freshness-badge {css_cls}" data-freshness-level="{st_info.level}"{title_attr}>'
+        f'<div class="qb-freshness-badge {css_cls}" data-freshness-level="{level_attr}"{title_attr}>'
         f'<span class="qb-pulse-dot" style="background-color:{dot_color};"></span>'
         f"<span>{html.escape(label)}</span>"
         f"{sub_html}"
@@ -589,6 +724,24 @@ def build_kpi_target_html(kpi_key: str, actual: float | None = None, lang: str =
     text = t("kpi_target.line", lang=lang, value=t(tgt.value_key, lang=lang))
     reason = t(tgt.reason_key, lang=lang)
     return f'<div class="{cls}" title="{html.escape(reason)}">{html.escape(text)}</div>'
+
+
+def build_kpi_snapshot_note(
+    snapshot_month: Any,
+    end_date: date | None = None,
+    lang: str | None = None,
+) -> str:
+    """Perbaikan 12b butir 5: keterangan KPI snapshot akhir periode.
+
+    Bulan = bulan snapshot nyata (month_end_date_key terakhir <= tanggal akhir filter); bila tidak
+    ada data, dipakai bulan dari tanggal akhir filter.
+    """
+    active = lang or get_lang()
+    source = snapshot_month
+    if source is None or (not isinstance(source, (date, datetime)) and pd.isna(source)):
+        source = end_date
+    month = fmt_month_label(source, lang=active) if source is not None else "-"
+    return t("common.kpi_snapshot_note", lang=active, month=month)
 
 
 def build_page_purpose_html(purpose_key: str, lang: str = "id") -> str:
@@ -1124,8 +1277,12 @@ def render_section_table(
     caption: str | None = None,
     max_height: int = 360,
     lang: str | None = None,
+    wrap: bool = False,
 ) -> None:
-    """Perbaikan 12 butir 3: tabel ringkas pengganti grafik pendamping (judul + tabel HTML bertema)."""
+    """Perbaikan 12 butir 3: tabel ringkas pengganti grafik pendamping (judul + tabel HTML bertema).
+
+    wrap=True (12b F-05) hanya untuk tabel metadata agar teks membungkus tanpa scroll horizontal.
+    """
     import streamlit as st
 
     from qb.app.theme import render_chart_title
@@ -1135,7 +1292,7 @@ def render_section_table(
     if display_df is None or display_df.empty:
         st.info(t("common.no_data", lang=active))
         return
-    render_themed_table(display_df, palette, max_height=max_height)
+    render_themed_table(display_df, palette, max_height=max_height, wrap=wrap)
     if caption:
         st.caption(caption)
 

@@ -185,13 +185,24 @@ def _dot_id(full_id: str) -> str:
     return full_id.replace(".", "__")
 
 
+# Perbaikan 12b F-06: tata letak diagram saja (urutan task & edge DAG tidak berubah).
+# Klaster ditumpuk atas -> bawah; task berurutan di dalam klaster dibuat satu baris (rank=same)
+# agar diagram sempit dan label tetap terbaca (>= 11 px) di lebar 1024 px.
+DOT_SAME_RANK_ROWS: tuple[tuple[str, ...], ...] = (
+    ("simulasi_aplikasi.append_nav", "simulasi_aplikasi.simulate_oltp_day"),
+    ("etl.stg_to_int", "etl.dq_checks", "etl.dims", "etl.facts"),
+    ("etl.portfolio_snapshot", "etl.refresh_marts", "etl.export_csv", "etl.close_batch"),
+)
+
+
 def build_pipeline_dot(fg: str, muted: str, border: str, accent: str, bg_node: str) -> str:
-    """DOT diagram task DAG, dikelompokkan per task_group. Warna dari palet tema aktif."""
+    """DOT diagram task DAG, dikelompokkan per task_group dan ditumpuk vertikal. Warna dari palet tema."""
     lines = [
         "digraph qb_daily {",
-        '  graph [rankdir=LR, bgcolor="transparent", nodesep=0.25, ranksep=0.35, fontname="Helvetica"];',
+        '  graph [rankdir=TB, newrank=true, bgcolor="transparent", nodesep=0.22, ranksep=0.28, '
+        'fontname="Helvetica"];',
         f'  node [shape=box, style="rounded,filled", fillcolor="{bg_node}", color="{border}", '
-        f'fontcolor="{fg}", fontname="Helvetica", fontsize=10, height=0.3];',
+        f'fontcolor="{fg}", fontname="Helvetica", fontsize=11, height=0.3, margin="0.10,0.04"];',
         f'  edge [color="{muted}", arrowsize=0.6];',
     ]
     groups: dict[str, list[PipelineTask]] = {}
@@ -201,7 +212,7 @@ def build_pipeline_dot(fg: str, muted: str, border: str, accent: str, bg_node: s
         if group:
             lines.append(f"  subgraph cluster_{group} {{")
             lines.append(
-                f'    label="{GROUP_LABELS.get(group, group)}"; fontcolor="{muted}"; fontsize=10; '
+                f'    label="{GROUP_LABELS.get(group, group)}"; labeljust=l; fontcolor="{muted}"; fontsize=11; '
                 f'style="rounded,dashed"; color="{border}";'
             )
             indent = "    "
@@ -210,6 +221,10 @@ def build_pipeline_dot(fg: str, muted: str, border: str, accent: str, bg_node: s
         for task in tasks:
             extra = f', color="{accent}", penwidth=1.6' if task.task_id == "dq_checks" else ""
             lines.append(f'{indent}{_dot_id(task.full_id)} [label="{task.task_id}"{extra}];')
+        ids = {task.full_id for task in tasks}
+        for row in DOT_SAME_RANK_ROWS:
+            if set(row) <= ids:
+                lines.append(f"{indent}{{ rank=same; {'; '.join(_dot_id(r) for r in row)}; }}")
         if group:
             lines.append("  }")
     for src, dst in PIPELINE_EDGES:
@@ -246,6 +261,11 @@ DQ_CHECK_DIMENSION: dict[str, str] = {
     "quarantine_by_reason": "validity",
     "price_stale_3d": "timeliness",
     "price_estimated_today": "accuracy",
+    # Perbaikan 12b butir 4: tiga cek versi LAMA yang sudah tidak ada di qb/dq/checks.py tetapi
+    # masih tercatat di riwayat audit.dq_result. Dipetakan agar tidak jatuh ke "Lainnya".
+    "order_punya_nasabah": "consistency",
+    "trade_punya_order": "consistency",
+    "harga_trade_positif": "validity",
 }
 
 # Kode alasan karantina yang menandai duplikat (Uniqueness). Ditulis close_batch ke

@@ -1003,7 +1003,7 @@ _FIX12_TRANSLATIONS: dict[str, dict[str, str]] = {
         "pipeline.col_quarantine": "Karantina",
         "pipeline.dq_title_last": "Kualitas data per dimensi: batch {batch_id}",
         "pipeline.dq_title_30d": "Kualitas data per dimensi: ringkasan 30 hari",
-        "pipeline.dq_caption": "Dimensi mengikuti DAMA; pemetaan ada di qb/app/pipeline_meta.py. \"Lainnya\" = check lama yang tidak lagi ada di qb/dq/checks.py.",
+        "pipeline.dq_caption": "Dimensi mengikuti DAMA; pemetaan ada di qb/app/pipeline_meta.py (termasuk tiga check versi lama di riwayat). \"Lainnya\" = check yang belum dikenali pemetaan.",
         "pipeline.col_dimension": "Dimensi",
         "pipeline.col_check": "Check",
         "pipeline.col_table": "Tabel",
@@ -1179,7 +1179,7 @@ _FIX12_TRANSLATIONS: dict[str, dict[str, str]] = {
         "pipeline.col_quarantine": "Quarantine",
         "pipeline.dq_title_last": "Data quality by dimension: batch {batch_id}",
         "pipeline.dq_title_30d": "Data quality by dimension: 30-day summary",
-        "pipeline.dq_caption": "Dimensions follow DAMA; the mapping is in qb/app/pipeline_meta.py. \"Other\" = legacy checks no longer in qb/dq/checks.py.",
+        "pipeline.dq_caption": "Dimensions follow DAMA; the mapping is in qb/app/pipeline_meta.py (including three legacy checks kept in history). \"Other\" = checks the mapping does not recognise.",
         "pipeline.col_dimension": "Dimension",
         "pipeline.col_check": "Check",
         "pipeline.col_table": "Table",
@@ -1223,6 +1223,22 @@ _FIX12_TRANSLATIONS: dict[str, dict[str, str]] = {
     },
 }
 for _fx_lang, _fx_entries in _FIX12_TRANSLATIONS.items():
+    TRANSLATIONS[_fx_lang].update(_fx_entries)
+
+# Perbaikan 12b: mode demo beku (butir 3) dan keterangan KPI snapshot (butir 5)
+_FIX12B_TRANSLATIONS: dict[str, dict[str, str]] = {
+    "id": {
+        "freshness.frozen_demo": "Data s.d. {date} · dibekukan untuk demo (ETL harian dinonaktifkan)",
+        "pipeline.lag_demo_sub": "mode demo",
+        "common.kpi_snapshot_note": "KPI = posisi akhir periode (snapshot bulan {month})",
+    },
+    "en": {
+        "freshness.frozen_demo": "Data through {date} · frozen for demo (daily ETL paused)",
+        "pipeline.lag_demo_sub": "demo mode",
+        "common.kpi_snapshot_note": "KPIs = end-of-period position (snapshot {month})",
+    },
+}
+for _fx_lang, _fx_entries in _FIX12B_TRANSLATIONS.items():
     TRANSLATIONS[_fx_lang].update(_fx_entries)
 
 

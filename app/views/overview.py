@@ -55,6 +55,7 @@ from qb.app.ui import (
     render_loading_skeleton,
     render_page_header,
     render_paginated_table_with_csv,
+    run_detail_search,
     render_period_filter_bar,
     render_section_table,
 )
@@ -571,17 +572,17 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         effective_search = search_q.strip()
         try:
             if source_choice == "exec":
-                detail_df = fetch_executive_monthly(session.conn, session.roles, detail_start, detail_end, search=effective_search)
-                disp = _format_exec_df(detail_df, data_until=data_until)
-            else:
-                detail_df = fetch_brokerage_detail(
-                    session.conn,
-                    session.roles,
-                    detail_start,
-                    detail_end,
-                    search=effective_search,
+                detail_df, disp = run_detail_search(
+                    lambda q: fetch_executive_monthly(session.conn, session.roles, detail_start, detail_end, search=q),
+                    lambda df: _format_exec_df(df, data_until=data_until),
+                    effective_search,
                 )
-                disp = _format_brok_df(detail_df)
+            else:
+                detail_df, disp = run_detail_search(
+                    lambda q: fetch_brokerage_detail(session.conn, session.roles, detail_start, detail_end, search=q),
+                    _format_brok_df,
+                    effective_search,
+                )
         except DataAccessError:
             st.error(t("common.db_error", lang=lang))
             return

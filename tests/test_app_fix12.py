@@ -132,7 +132,8 @@ def test_every_dq_check_has_dimension():
         assert dq_dimension_for(name) != "other"
     assert dq_dimension_for("quarantine_by_reason.DUPLICATE_ROW") == "uniqueness"
     assert dq_dimension_for("quarantine_by_reason.INVALID_PRICE") == "validity"
-    assert dq_dimension_for("harga_trade_positif") == "other"
+    # 12b butir 4: harga_trade_positif kini dipetakan (Validity); cek tak dikenal tetap "other"
+    assert dq_dimension_for("cek_tak_dikenal") == "other"
 
 
 # -------------------------------------------------------------------------

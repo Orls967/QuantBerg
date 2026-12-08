@@ -47,6 +47,7 @@ from qb.app.ui import (
     render_loading_skeleton,
     render_page_header,
     render_paginated_table_with_csv,
+    run_detail_search,
     render_period_filter_bar,
     render_section_table,
 )
@@ -381,21 +382,27 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         eff_search = search_q.strip()
         try:
             if source_choice == "market":
-                detail_df = fetch_market_daily(
-                    session.conn,
-                    session.roles,
-                    start_date,
-                    end_date,
-                    panic_only=panic_only,
-                    trading_days_only=trading_days_only,
-                    search=search_q,
+                detail_df, disp = run_detail_search(
+                    lambda q: fetch_market_daily(
+                        session.conn,
+                        session.roles,
+                        start_date,
+                        end_date,
+                        panic_only=panic_only,
+                        trading_days_only=trading_days_only,
+                        search=q,
+                    ),
+                    _format_market_df,
+                    eff_search,
                 )
-                disp = _format_market_df(detail_df)
             else:
-                detail_df = fetch_trade_cube_instrument_detail(
-                    session.conn, session.roles, start_date, end_date, search=eff_search, sector=None
+                detail_df, disp = run_detail_search(
+                    lambda q: fetch_trade_cube_instrument_detail(
+                        session.conn, session.roles, start_date, end_date, search=q, sector=None
+                    ),
+                    _format_cube_df,
+                    eff_search,
                 )
-                disp = _format_cube_df(detail_df)
         except DataAccessError:
             st.error(t("common.db_error", lang=lang))
             return

@@ -13,6 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from qb.app.alert_detail import format_alert_detail
 from qb.app.auth import AuthSession
 from qb.app.charts import apply_compact_numeric_axis, apply_monthly_axis_labels
 from qb.app.data import (
@@ -55,6 +56,7 @@ from qb.app.ui import (
     render_loading_skeleton,
     render_page_header,
     render_paginated_table_with_csv,
+    run_detail_search,
     render_period_filter_bar,
     render_section_table,
 )
@@ -174,6 +176,11 @@ def _format_detail_df(df: pd.DataFrame, source_key: str, data_until=None) -> pd.
     if source_key == "alerts":
         out["alert_date"] = out["alert_date"].map(fmt_date)
         out["amount_idr"] = out["amount_idr"].map(lambda v: fmt_idr(v, decimals=0))
+        # Perbaikan 12b butir 2: teks detail dari SQL disusun ulang per bahasa (CSV tetap teks asli DB)
+        if "detail" in out.columns:
+            out["detail"] = [
+                format_alert_detail(d, r, lang) for d, r in zip(out["detail"], out["rule_code"])
+            ]
     elif source_key == "summary":
         out["year_month"] = out["year_month"].map(lambda v: fmt_month_label(v, data_until=data_until, lang=lang))
         out["alerts"] = out["alerts"].map(lambda v: fmt_number(v, 0))
@@ -464,27 +471,28 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         eff_rules = [chart_rule] if chart_rule else active_rules
         try:
             if source_choice == "alerts":
-                raw_detail = fetch_compliance_alerts_detail(
-                    session.conn, session.roles, start_date, end_date, eff_rules, search=search_q
+                fetch_fn = lambda q: fetch_compliance_alerts_detail(  # noqa: E731
+                    session.conn, session.roles, start_date, end_date, eff_rules, search=q
                 )
             elif source_choice == "summary":
-                raw_detail = summary_df[summary_df["rule_code"].isin(eff_rules)].sort_values(
-                    ["year_month", "rule_code"], ascending=[False, True]
-                ).reset_index(drop=True)
-                if search_q.strip():
-                    q_low = search_q.strip().lower()
-                    mask = (
-                        raw_detail["year_month"].astype(str).str.lower().str.contains(q_low, regex=False)
-                        | raw_detail["rule_code"].astype(str).str.lower().str.contains(q_low, regex=False)
-                    )
-                    raw_detail = raw_detail[mask].reset_index(drop=True)
-                total_summary = len(raw_detail)
-                raw_detail = raw_detail.head(MAX_DETAIL_ROWS).copy()
-                raw_detail.attrs["total_rows"] = total_summary
+                def fetch_fn(_q: str | None) -> pd.DataFrame:
+                    # Ringkasan sudah dimuat penuh di memori; pencarian dilakukan oleh run_detail_search.
+                    out = summary_df[summary_df["rule_code"].isin(eff_rules)].sort_values(
+                        ["year_month", "rule_code"], ascending=[False, True]
+                    ).reset_index(drop=True)
+                    total_summary = len(out)
+                    out = out.head(MAX_DETAIL_ROWS).copy()
+                    out.attrs["total_rows"] = total_summary
+                    return out
             else:
-                raw_detail = fetch_suitability_mismatch_detail(
-                    session.conn, session.roles, start_date, end_date, search=search_q
+                fetch_fn = lambda q: fetch_suitability_mismatch_detail(  # noqa: E731
+                    session.conn, session.roles, start_date, end_date, search=q
                 )
+            raw_detail, display_df = run_detail_search(
+                fetch_fn,
+                lambda df: _format_detail_df(df, source_choice, data_until=data_until),
+                search_q,
+            )
         except DataAccessError:
             st.error(t("common.db_error", lang=lang))
             return
@@ -492,7 +500,6 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         if raw_detail.empty:
             st.info(t("common.no_data", lang=lang))
         else:
-            display_df = _format_detail_df(raw_detail, source_choice, data_until=data_until)
             csv_bytes = render_paginated_table_with_csv(
                 display_df=display_df,
                 raw_df=raw_detail,

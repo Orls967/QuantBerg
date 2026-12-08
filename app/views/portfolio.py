@@ -47,6 +47,7 @@ from qb.app.theme import (
 )
 from qb.app.ui import (
     KpiSpec,
+    build_kpi_snapshot_note,
     compute_period_delta,
     render_about_data_card,
     render_downloads_tab_content,
@@ -54,6 +55,7 @@ from qb.app.ui import (
     render_loading_skeleton,
     render_page_header,
     render_paginated_table_with_csv,
+    run_detail_search,
     render_period_filter_bar,
     render_section_table,
 )
@@ -350,8 +352,10 @@ def _render_aggregate_mode(session: AuthSession, palette: ThemePalette, min_d, m
         )
         eff_rp = risk_prof
         try:
-            detail_df = fetch_portfolio_aggregate(
-                session.conn, session.roles, start_date, end_date, eff_rp, search=search_q
+            detail_df, disp = run_detail_search(
+                lambda q: fetch_portfolio_aggregate(session.conn, session.roles, start_date, end_date, eff_rp, search=q),
+                lambda df: _format_perf_df(df, data_until=data_until),
+                search_q,
             )
         except DataAccessError:
             st.error(t("common.db_error", lang=lang))
@@ -360,7 +364,6 @@ def _render_aggregate_mode(session: AuthSession, palette: ThemePalette, min_d, m
         if detail_df.empty:
             st.info(t("common.no_data", lang=lang))
         else:
-            disp = _format_perf_df(detail_df, data_until=data_until)
             csv_bytes = render_paginated_table_with_csv(
                 display_df=disp,
                 raw_df=detail_df,
@@ -482,6 +485,13 @@ def _render_concentration_mode(session: AuthSession, palette: ThemePalette, min_
         ),
         KpiSpec("pfc_vol", t("portfolio.kpi_avg_vol", lang=lang), avg_vol_s, icon="activity", info_body=t("kpi_def.pf_avg_vol", lang=lang), info_source="mart.risk_concentration"),
     ]
+    # Perbaikan 12b butir 5: keempat KPI = snapshot bulan terakhir periode filter
+    snap_month = None
+    if not top_df.empty and "month_end_date_key" in top_df.columns:
+        snap_month = top_df["month_end_date_key"].max()
+    elif not cust_conc_df.empty:
+        snap_month = cust_conc_df["month_end_date_key"].max()
+    st.caption(build_kpi_snapshot_note(snap_month, end_date, lang=lang))
     render_kpi_row(kpi_specs, palette, lang=lang)
 
     # Perbaikan 12 butir 3: varian konsentrasi tanpa grafik; dua tabel ringkas
@@ -531,11 +541,22 @@ def _render_concentration_mode(session: AuthSession, palette: ThemePalette, min_
         eff_search = search_q.strip()
         try:
             if source_choice == "risk_conc":
-                raw_detail = fetch_risk_concentration(session.conn, session.roles, start_date, end_date, asset_cls, search=eff_search)
+                fetch_fn = lambda q: fetch_risk_concentration(  # noqa: E731
+                    session.conn, session.roles, start_date, end_date, asset_cls, search=q
+                )
             elif source_choice == "cust_conc":
-                raw_detail = fetch_customer_concentration(session.conn, session.roles, start_date, end_date, search=search_q)
+                fetch_fn = lambda q: fetch_customer_concentration(  # noqa: E731
+                    session.conn, session.roles, start_date, end_date, search=q
+                )
             else:
-                raw_detail = fetch_portfolio_customer_detail(session.conn, session.roles, start_date, end_date, search=search_q)
+                fetch_fn = lambda q: fetch_portfolio_customer_detail(  # noqa: E731
+                    session.conn, session.roles, start_date, end_date, search=q
+                )
+            raw_detail, disp = run_detail_search(
+                fetch_fn,
+                lambda df: _format_conc_df(df, source_choice, data_until=data_until),
+                eff_search,
+            )
         except DataAccessError:
             st.error(t("common.db_error", lang=lang))
             return
@@ -543,7 +564,6 @@ def _render_concentration_mode(session: AuthSession, palette: ThemePalette, min_
         if raw_detail.empty:
             st.info(t("common.no_data", lang=lang))
         else:
-            disp = _format_conc_df(raw_detail, source_choice, data_until=data_until)
             csv_bytes = render_paginated_table_with_csv(
                 display_df=disp,
                 raw_df=raw_detail,

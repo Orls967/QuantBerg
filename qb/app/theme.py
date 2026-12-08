@@ -658,6 +658,27 @@ input:-webkit-autofill:focus {{
     border-radius: 8px !important;
 }}
 
+/* Perbaikan 12b F-04: baris filter periode. Bila wadahnya sempit (mis. 1024 px dengan sidebar
+   terbuka), tombol rentang cepat memakai satu baris penuh dan kedua input tanggal berbagi baris
+   berikutnya sehingga teks '2026 / 11 / 30' tampil utuh di samping ikon kalender. */
+[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] [data-testid="stDateInput"]) {{
+    container-type: inline-size;
+    container-name: qbperiod;
+}}
+
+[data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stDateInput"]) > [data-testid="stColumn"]:has([data-testid="stDateInput"]) {{
+    min-width: 9.75rem;
+}}
+
+@container qbperiod (max-width: 700px) {{
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stDateInput"]) > [data-testid="stColumn"]:not(:has([data-testid="stDateInput"])) {{
+        flex: 1 1 100% !important;
+    }}
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stDateInput"]) > [data-testid="stColumn"]:has([data-testid="stDateInput"]) {{
+        flex: 1 1 calc(50% - 1rem) !important;
+    }}
+}}
+
 [data-testid="stDateInputFieldsScroller"],
 [data-testid="stDateInputFieldsScroller"] *,
 [data-testid="stDateInputField"] input,
@@ -1243,6 +1264,16 @@ table.qb-table td.qb-date {{
     white-space: nowrap !important;
     font-variant-numeric: tabular-nums;
 }}
+
+/* Perbaikan 12b F-05: tabel metadata (katalog sumber, daftar task) membungkus teks, tanpa scroll horizontal */
+table.qb-table.qb-table--wrap thead th,
+table.qb-table.qb-table--wrap tbody td {{
+    white-space: normal !important;
+    word-break: normal;
+    overflow-wrap: break-word;
+    hyphens: manual;
+    min-width: 4.5rem;
+}}
 """
 
 
@@ -1327,6 +1358,14 @@ def build_ui_components_css(palette: ThemePalette) -> str:
     background-color: {fr.crit_bg};
     color: {fr.crit_text} !important;
     border-color: {fr.crit_dot};
+}}
+
+/* Perbaikan 12b butir 3: lencana netral data beku untuk demo (bukan merah) */
+.qb-freshness-neutral {{
+    background-color: {palette.bg_hover};
+    color: {palette.text_primary} !important;
+    border-color: {palette.border_color};
+    white-space: normal;
 }}
 
 .qb-pulse-dot {{
@@ -2081,8 +2120,24 @@ def _format_cell_text(val: Any) -> str:
     return str(val)
 
 
-def build_themed_table_html(df: pd.DataFrame, palette: ThemePalette, max_height: int = 440) -> str:
-    """Bangun tabel HTML ber-CSS dengan header sticky, scroll horizontal, dan kolom tanggal nowrap."""
+_WRAP_BREAK_RE = re.compile(r"([._/])")
+
+
+def _cell_html(value: Any, wrap: bool) -> str:
+    text = html.escape(_format_cell_text(value))
+    # 12b F-05: pada tabel metadata, identifier panjang (etl.portfolio_snapshot, audit.etl_batch)
+    # boleh dipatahkan setelah '.', '_' atau '/' sebelum terpaksa dipatahkan di tengah kata.
+    return _WRAP_BREAK_RE.sub(r"\1<wbr>", text) if wrap else text
+
+
+def build_themed_table_html(
+    df: pd.DataFrame, palette: ThemePalette, max_height: int = 440, wrap: bool = False
+) -> str:
+    """Bangun tabel HTML ber-CSS dengan header sticky, scroll horizontal, dan kolom tanggal nowrap.
+
+    wrap=True (12b F-05) khusus tabel metadata: teks membungkus ke baris berikutnya sehingga semua
+    kolom muat tanpa scroll horizontal. Tabel data angka tetap memakai bawaan (scroll horizontal).
+    """
     cols = list(df.columns)
     col_classes: list[str] = []
     for c in cols:
@@ -2100,27 +2155,25 @@ def build_themed_table_html(df: pd.DataFrame, palette: ThemePalette, max_height:
     body_rows: list[str] = []
     for row in df.itertuples(index=False, name=None):
         tds = "".join(
-            f'<td class="{cls}">{html.escape(_format_cell_text(v))}</td>'
-            if cls
-            else f"<td>{html.escape(_format_cell_text(v))}</td>"
+            f'<td class="{cls}">{_cell_html(v, wrap)}</td>' if cls else f"<td>{_cell_html(v, wrap)}</td>"
             for v, cls in zip(row, col_classes)
         )
         body_rows.append(f"<tr>{tds}</tr>")
     return (
         f'<div class="qb-table-wrap" data-qb-theme="{html.escape(palette.key)}" '
         f'style="max-height:{int(max_height)}px;">'
-        f'<table class="qb-table">'
+        f'<table class="qb-table{" qb-table--wrap" if wrap else ""}">'
         f"<thead><tr>{head_cells}</tr></thead>"
         f"<tbody>{''.join(body_rows)}</tbody>"
         f"</table></div>"
     )
 
 
-def render_themed_table(df: pd.DataFrame, palette: ThemePalette, max_height: int = 440) -> None:
+def render_themed_table(df: pd.DataFrame, palette: ThemePalette, max_height: int = 440, wrap: bool = False) -> None:
     """Render tabel detail HTML bertema yang konsisten di tema Light dan Dark."""
     import streamlit as st
 
-    st.markdown(build_themed_table_html(df, palette, max_height=max_height), unsafe_allow_html=True)
+    st.markdown(build_themed_table_html(df, palette, max_height=max_height, wrap=wrap), unsafe_allow_html=True)
 
 
 def apply_theme(theme_name: str | None = None) -> ThemePalette:

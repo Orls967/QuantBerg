@@ -125,7 +125,10 @@ LAYERS: tuple[tuple[str, Text], ...] = (
 
 
 def build_architecture_dot(fg: str, muted: str, border: str, accent: str, bg_node: str, lang: str = "id") -> str:
-    """Diagram arsitektur kiri ke kanan: sumber → stg → int → edw → mart → aplikasi & CSV, Airflow di atas."""
+    """Diagram arsitektur atas ke bawah: sumber (2x2) → stg → int → edw → mart → aplikasi & CSV.
+
+    Perbaikan 12b F-06: dibuat sempit (atas → bawah) agar label tetap terbaca (>= 11 px) di lebar 1024 px.
+    """
     en = lang == "en"
     src_label = "Sources" if en else "Sumber"
     lbl = {
@@ -145,14 +148,17 @@ def build_architecture_dot(fg: str, muted: str, border: str, accent: str, bg_nod
     sched = "menjadwalkan" if not en else "schedules"
     lines = [
         "digraph arsitektur {",
-        '  graph [rankdir=LR, bgcolor="transparent", nodesep=0.3, ranksep=0.45, fontname="Helvetica", compound=true];',
+        '  graph [rankdir=TB, newrank=true, bgcolor="transparent", nodesep=0.25, ranksep=0.35, '
+        'fontname="Helvetica", compound=true];',
         f'  node [shape=box, style="rounded,filled", fillcolor="{bg_node}", color="{border}", '
-        f'fontcolor="{fg}", fontname="Helvetica", fontsize=10];',
-        f'  edge [color="{muted}", arrowsize=0.6, fontcolor="{muted}", fontsize=9];',
+        f'fontcolor="{fg}", fontname="Helvetica", fontsize=11, margin="0.10,0.05"];',
+        f'  edge [color="{muted}", arrowsize=0.6, fontcolor="{muted}", fontsize=10];',
         "  subgraph cluster_src {",
-        f'    label="{src_label}"; fontcolor="{muted}"; fontsize=10; style="rounded,dashed"; color="{border}";',
+        f'    label="{src_label}"; labeljust=l; fontcolor="{muted}"; fontsize=11; style="rounded,dashed"; color="{border}";',
         f'    oltp [label="{lbl["oltp"]}"]; excel [label="{lbl["excel"]}"];',
         f'    csv [label="{lbl["csv"]}"]; api [label="{lbl["api"]}"];',
+        "    { rank=same; oltp; excel; } { rank=same; csv; api; }",
+        "    oltp -> csv [style=invis]; excel -> api [style=invis];",
         "  }",
         f'  airflow [label="{lbl["airflow"]}", shape=box, style="rounded,filled,bold", color="{accent}"];',
         f'  stg [label="{lbl["stg"]}"]; int [label="{lbl["int"]}"];',
@@ -162,10 +168,12 @@ def build_architecture_dot(fg: str, muted: str, border: str, accent: str, bg_nod
         "  oltp -> stg; excel -> stg; csv -> stg; api -> stg;",
         "  stg -> int -> edw -> mart;",
         "  mart -> app; mart -> csvout;",
-        '  int -> audit [style=dashed, arrowhead=none]; edw -> audit [style=dashed, arrowhead=none];',
-        f'  airflow -> stg [style=dotted, label="{sched}"];',
-        "  airflow -> int [style=dotted]; airflow -> edw [style=dotted]; airflow -> mart [style=dotted];",
-        "  { rank=same; airflow; edw; }",
+        '  int -> audit [style=dashed, arrowhead=none, constraint=false];',
+        '  edw -> audit [style=dashed, arrowhead=none, constraint=false];',
+        f'  airflow -> stg [style=dotted, label="{sched}", constraint=false];',
+        "  airflow -> int [style=dotted, constraint=false]; airflow -> edw [style=dotted, constraint=false];",
+        "  airflow -> mart [style=dotted, constraint=false];",
+        "  { rank=same; airflow; int; } { rank=same; edw; audit; }",
         "}",
     ]
     return "\n".join(lines)

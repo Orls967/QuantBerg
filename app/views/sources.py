@@ -77,7 +77,7 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
             bg_node=palette.bg_card,
             lang=lang,
         ),
-        width="stretch",
+        width="content",  # 12b F-06: ukuran alami, mengecil hanya bila lebih lebar dari wadah
     )
     st.caption(t("sources.arch_caption", lang=lang))
     render_chart_title(t("sources.layers_title", lang=lang))
@@ -91,6 +91,7 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         caption=t("sources.catalog_caption", lang=lang),
         max_height=480,
         lang=lang,
+        wrap=True,
     )
 
     # 3. Contoh alur satu mutasi kas (teks bertahap)

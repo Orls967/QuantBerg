@@ -28,6 +28,7 @@ from qb.app.data import (
     fetch_pipeline_status,
     fetch_pipeline_volume,
     get_date_bounds_for_dq,
+    resolve_global_freshness,
 )
 from qb.app.i18n import fmt_date, fmt_duration, fmt_number, fmt_pct, get_lang, t, translate_columns, value_label
 from qb.app.pipeline_meta import (
@@ -51,6 +52,9 @@ from qb.app.ui import (
     render_kpi_row,
     render_page_header,
     render_paginated_table_with_csv,
+    demo_frozen_lag_days,
+    is_demo_frozen,
+    run_detail_search,
     render_section_table,
 )
 
@@ -143,11 +147,19 @@ def _render_status_box(status: dict[str, Any], lang: str) -> None:
     st.caption(t("pipeline.data_until_note", lang=lang))
 
 
-def _build_kpis(status: dict[str, Any], kpis: dict[str, Any], lang: str) -> list[KpiSpec]:
+def _build_kpis(
+    status: dict[str, Any],
+    kpis: dict[str, Any],
+    lang: str,
+    demo_frozen: bool = False,
+    demo_lag_days: int | None = None,
+) -> list[KpiSpec]:
+    """KPI Pipeline. Mode demo beku (12b butir 3): keterlambatan = tanggal run sukses terakhir
+    (mart.app_freshness.last_success_at) - data_until, dengan keterangan kecil 'mode demo'."""
     rate = kpis.get("success_rate_30d")
     rate_f = float(rate) if rate is not None and not pd.isna(rate) else None
     crit = int(kpis.get("crit_failed_30d") or 0)
-    lag = status.get("lag_days")
+    lag = demo_lag_days if demo_frozen else status.get("lag_days")
     lag_f = float(lag) if lag is not None and not pd.isna(lag) else None
     runs = int(kpis.get("runs_30d") or 0)
     return [
@@ -175,6 +187,7 @@ def _build_kpis(status: dict[str, Any], kpis: dict[str, Any], lang: str) -> list
             label=t("pipeline.kpi_lag", lang=lang),
             value=t("pipeline.lag_value", lang=lang, n=fmt_number(lag_f, 0, lang=lang)) if lag_f is not None else "-",
             icon="clock",
+            subtitle_text=t("pipeline.lag_demo_sub", lang=lang) if demo_frozen else None,
             target_actual=lag_f,
             info_body=t("kpi_def.pl_lag", lang=lang),
             info_source="audit.etl_batch",
@@ -199,7 +212,8 @@ def _render_dag_section(palette: ThemePalette, lang: str) -> None:
         accent=palette.accent_primary,
         bg_node=palette.bg_card,
     )
-    st.graphviz_chart(dot, width="stretch")
+    # 12b F-06: ukuran alami (tidak diperbesar), mengecil hanya bila lebih lebar dari wadah
+    st.graphviz_chart(dot, width="content")
     st.caption(t("pipeline.dag_caption", lang=lang))
 
     tasks_df = pd.DataFrame(
@@ -213,7 +227,7 @@ def _render_dag_section(palette: ThemePalette, lang: str) -> None:
             for task in PIPELINE_TASKS
         ]
     )
-    render_section_table(t("pipeline.tasks_title", lang=lang), tasks_df, palette, max_height=420, lang=lang)
+    render_section_table(t("pipeline.tasks_title", lang=lang), tasks_df, palette, max_height=420, lang=lang, wrap=True)
 
     render_chart_title(t("pipeline.schedule_title", lang=lang))
     items = [
@@ -309,6 +323,28 @@ def build_dq_dimension_table(
     return pd.DataFrame([r for _, r in records])
 
 
+def _format_detail_df(df: pd.DataFrame, source_choice: str, lang: str) -> pd.DataFrame:
+    """Format tampilan tabel detail Pipeline (hasil DQ / batch ETL); urutan & jumlah baris tetap."""
+    disp = df.copy()
+    if disp.empty:
+        return translate_columns(disp, lang=lang)
+    if source_choice == "results":
+        disp["check_name"] = disp["check_name"].map(lambda c: f"{value_label('dq_check', c, lang)} ({c})")
+        disp["failed_rows"] = disp["failed_rows"].map(lambda v: fmt_number(v, 0, lang=lang))
+        disp["passed"] = disp["passed"].map(
+            lambda v: t("pipeline.result_pass" if bool(v) else "pipeline.result_fail", lang=lang)
+        )
+        disp["checked_at"] = disp["checked_at"].map(lambda v: _fmt_ts(v, lang))
+    else:
+        for col in ("window_start", "window_end", "started_at", "finished_at"):
+            disp[col] = disp[col].map(lambda v: _fmt_ts(v, lang))
+        disp["duration_sec"] = disp["duration_sec"].map(lambda v: fmt_duration(v, lang=lang))
+        if "running_age_sec" in disp.columns:
+            disp["running_age_sec"] = disp["running_age_sec"].map(lambda v: fmt_duration(v, lang=lang))
+        disp["status"] = disp["status"].map(lambda v: value_label("batch_status", v, lang))
+    return translate_columns(disp, lang=lang)
+
+
 def render(session: AuthSession, palette: ThemePalette) -> None:
     lang = get_lang()
 
@@ -334,7 +370,12 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
     _render_status_box(status, lang)
 
     # KPI bertarget (asumsi, qb/app/kpi_targets.py)
-    kpi_specs = _build_kpis(status, kpis, lang)
+    demo_frozen = is_demo_frozen()
+    demo_lag: int | None = None
+    if demo_frozen:
+        fr_until, fr_last_ok = resolve_global_freshness(session.conn, session.roles)
+        demo_lag = demo_frozen_lag_days(fr_until, fr_last_ok)
+    kpi_specs = _build_kpis(status, kpis, lang, demo_frozen=demo_frozen, demo_lag_days=demo_lag)
     render_kpi_row(kpi_specs, palette, lang=lang)
 
     # 2. Diagram task DAG + daftar task + jadwal
@@ -414,28 +455,12 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
             )
         try:
             if source_choice == "results":
-                detail_df = fetch_dq_results_detail(session.conn, session.roles, min_d, max_d, search=search_q)
-                disp = detail_df.copy()
-                if not disp.empty:
-                    disp["check_name"] = disp["check_name"].map(
-                        lambda c: f"{value_label('dq_check', c, lang)} ({c})"
-                    )
-                    disp["failed_rows"] = disp["failed_rows"].map(lambda v: fmt_number(v, 0, lang=lang))
-                    disp["passed"] = disp["passed"].map(
-                        lambda v: t("pipeline.result_pass" if bool(v) else "pipeline.result_fail", lang=lang)
-                    )
-                    disp["checked_at"] = disp["checked_at"].map(lambda v: _fmt_ts(v, lang))
+                fetch_fn = lambda q: fetch_dq_results_detail(session.conn, session.roles, min_d, max_d, search=q)  # noqa: E731
             else:
-                detail_df = fetch_etl_batches(session.conn, session.roles, min_d, max_d, search=search_q)
-                disp = detail_df.copy()
-                if not disp.empty:
-                    for col in ("window_start", "window_end", "started_at", "finished_at"):
-                        disp[col] = disp[col].map(lambda v: _fmt_ts(v, lang))
-                    disp["duration_sec"] = disp["duration_sec"].map(lambda v: fmt_duration(v, lang=lang))
-                    if "running_age_sec" in disp.columns:
-                        disp["running_age_sec"] = disp["running_age_sec"].map(lambda v: fmt_duration(v, lang=lang))
-                    disp["status"] = disp["status"].map(lambda v: value_label("batch_status", v, lang))
-            disp = translate_columns(disp, lang=lang)
+                fetch_fn = lambda q: fetch_etl_batches(session.conn, session.roles, min_d, max_d, search=q)  # noqa: E731
+            detail_df, disp = run_detail_search(
+                fetch_fn, lambda df: _format_detail_df(df, source_choice, lang), search_q
+            )
         except DataAccessError:
             st.error(t("common.db_error", lang=lang))
             return
