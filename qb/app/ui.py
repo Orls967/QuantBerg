@@ -173,6 +173,9 @@ def run_detail_search(
     total = len(combined) if base_complete else max(server_total, len(combined))
     combined = combined.head(max(1, int(limit))).copy()
     combined.attrs["total_rows"] = total
+    if not base_complete:
+        # Teks tampil hanya diperiksa pada baris yang terambil (LIMIT); beri tahu pengguna cakupannya.
+        combined.attrs["search_scanned_rows"] = len(base)
     return combined, formatter(combined)
 
 
@@ -740,6 +743,8 @@ def build_kpi_snapshot_note(
     source = snapshot_month
     if source is None or (not isinstance(source, (date, datetime)) and pd.isna(source)):
         source = end_date
+    elif hasattr(source, "item") and not isinstance(source, (date, datetime)):
+        source = str(source.item())  # numpy int64 dari pandas (mis. month_end_date_key 20261130)
     month = fmt_month_label(source, lang=active) if source is not None else "-"
     return t("common.kpi_snapshot_note", lang=active, month=month)
 
@@ -1227,7 +1232,13 @@ def render_paginated_table_with_csv(
         page=fmt_number(sliced.page, 0, lang=active),
         pages=fmt_number(sliced.total_pages, 0, lang=active),
     )
-    st.caption(f"{count_note} {page_range_note}")
+    scanned = raw_df.attrs.get("search_scanned_rows")
+    scope_note = (
+        " " + t("common.search_scope_capped", lang=active, scanned=fmt_number(scanned, 0, lang=active))
+        if scanned
+        else ""
+    )
+    st.caption(f"{count_note} {page_range_note}{scope_note}")
     render_themed_table(sliced.df, palette)
 
     if sliced.total_pages > 1:

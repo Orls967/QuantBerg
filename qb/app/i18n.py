@@ -1231,11 +1231,13 @@ _FIX12B_TRANSLATIONS: dict[str, dict[str, str]] = {
         "freshness.frozen_demo": "Data s.d. {date} · dibekukan untuk demo (ETL harian dinonaktifkan)",
         "pipeline.lag_demo_sub": "mode demo",
         "common.kpi_snapshot_note": "KPI = posisi akhir periode (snapshot bulan {month})",
+        "common.search_scope_capped": "Teks tampil (tanggal, label) dicocokkan pada {scanned} baris terbaru; kode/ID dicari di seluruh periode. Persempit periode untuk hasil lengkap.",
     },
     "en": {
         "freshness.frozen_demo": "Data through {date} · frozen for demo (daily ETL paused)",
         "pipeline.lag_demo_sub": "demo mode",
         "common.kpi_snapshot_note": "KPIs = end-of-period position (snapshot {month})",
+        "common.search_scope_capped": "Displayed text (dates, labels) is matched within the latest {scanned} rows; codes/IDs are searched across the whole period. Narrow the period for complete results.",
     },
 }
 for _fx_lang, _fx_entries in _FIX12B_TRANSLATIONS.items():

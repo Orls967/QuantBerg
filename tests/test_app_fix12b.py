@@ -112,6 +112,15 @@ def test_run_detail_search_unions_sql_matches_when_window_capped() -> None:
     # baris ke-3 (di luar LIMIT) tetap ditemukan lewat pencarian SQL nilai mentah
     assert list(out_raw["trade_date"]) == [date(2026, 11, 27), date(2025, 11, 14)]
     assert calls == [None, "mobile"]
+    # cakupan teks tampil terbatas LIMIT -> dicatat agar keterangan tabel jujur
+    assert out_raw.attrs["search_scanned_rows"] == 2
+
+
+def test_complete_window_has_no_scope_note() -> None:
+    raw = _raw_dates_df()
+    fetch, _ = _sql_like_fetch(raw)
+    out_raw, _ = run_detail_search(fetch, _display, "nov")
+    assert "search_scanned_rows" not in out_raw.attrs
 
 
 def test_run_detail_search_without_query_is_passthrough() -> None:
@@ -388,6 +397,15 @@ def test_kpi_snapshot_note_id_en() -> None:
     assert build_kpi_snapshot_note(20261130, date(2026, 11, 30), lang="en") == (
         "KPIs = end-of-period position (snapshot Nov 2026)"
     )
+
+
+def test_kpi_snapshot_note_accepts_numpy_and_str_keys() -> None:
+    import numpy as np
+
+    expected = "KPI = posisi akhir periode (snapshot bulan Nov 2026)"
+    assert build_kpi_snapshot_note(np.int64(20261130), None, lang="id") == expected
+    assert build_kpi_snapshot_note(pd.Series([20261031, 20261130]).max(), None, lang="id") == expected
+    assert build_kpi_snapshot_note("20261130", None, lang="id") == expected
 
 
 def test_kpi_snapshot_note_follows_end_filter_when_no_data() -> None:
