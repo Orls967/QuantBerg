@@ -1,4 +1,7 @@
 month_end_date_key,risk_profile,customers,customers_over_50pct
+20261130,moderat,14981,7751
+20261130,agresif,17312,6580
+20261130,konservatif,10398,5950
 20260731,agresif,15640,6591
 20260930,konservatif,9160,5357
 20250331,konservatif,10611,6307
@@ -60,7 +63,6 @@ month_end_date_key,risk_profile,customers,customers_over_50pct
 20220731,moderat,3848,2592
 20250228,agresif,12835,6347
 20211031,agresif,1711,1207
-20261130,konservatif,10115,5907
 20220531,moderat,3414,2309
 20230430,agresif,5514,3286
 20210331,konservatif,737,670
@@ -80,7 +82,6 @@ month_end_date_key,risk_profile,customers,customers_over_50pct
 20240630,moderat,13231,7177
 20250228,konservatif,11116,6484
 20210131,konservatif,405,388
-20261130,agresif,17037,6757
 20240131,agresif,8539,4690
 20211130,agresif,1949,1299
 20240930,konservatif,10317,5945
@@ -105,7 +106,6 @@ month_end_date_key,risk_profile,customers,customers_over_50pct
 20231231,agresif,8203,4517
 20260131,moderat,17064,8438
 20210531,agresif,1106,895
-20261130,moderat,14628,7975
 20250228,moderat,15076,8098
 20250731,agresif,13966,6746
 20250930,moderat,15935,8235

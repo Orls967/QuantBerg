@@ -1,4 +1,5 @@
 year_month,promo_codes,is_promo_month,new_customers,orders,active_customers,orders_per_active,fee_waived_idr
+2026-11,-,f,257,39122,26339,1.485,0.00
 2025-05,-,f,854,38857,21037,1.847,0.00
 2025-04,-,f,504,42927,21110,2.033,0.00
 2025-03,-,f,544,47058,21498,2.189,0.00
@@ -69,4 +70,3 @@ year_month,promo_codes,is_promo_month,new_customers,orders,active_customers,orde
 2026-08,-,f,352,45054,21909,2.056,0.00
 2026-09,-,f,328,45298,22123,2.048,0.00
 2026-10,-,f,316,43151,27858,1.549,0.00
-2026-11,-,f,74,9679,8890,1.089,0.00
