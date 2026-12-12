@@ -1,0 +1,425 @@
+Pager usage is off.
+== 1. Ringkasan batch ETL ==
+ total_batch | sukses | gagal | running | jendela_awal |  data_sd   
+-------------+--------+-------+---------+--------------+------------
+          74 |     68 |     6 |       0 | 2020-12-01   | 2026-11-30
+
+ batch_id |                run_id                |    dari    |   sampai   | status |          started_at           |          finished_at          
+----------+--------------------------------------+------------+------------+--------+-------------------------------+-------------------------------
+       44 | refresh_marts                        | 2020-12-01 | 2026-11-09 | FAILED | 2026-11-09 12:50:50.602275+07 | 2026-11-09 12:56:40.478196+07
+       45 | refresh_marts                        | 2020-12-01 | 2026-11-09 | FAILED | 2026-11-09 12:51:03.821189+07 | 2026-11-09 12:56:40.478196+07
+       46 | refresh_marts                        | 2020-12-01 | 2026-11-09 | FAILED | 2026-11-09 12:52:59.842644+07 | 2026-11-09 12:56:40.478196+07
+       48 | backfill__2026-11-08T12:00:00+00:00  | 2026-11-08 | 2026-11-09 | FAILED | 2026-11-09 13:05:34.381234+07 | 
+       49 | backfill__2026-11-08T12:00:00+00:00  | 2026-11-08 | 2026-11-09 | FAILED | 2026-11-09 13:05:53.635719+07 | 
+       52 | scheduled__2026-11-09T12:00:00+00:00 | 2026-11-09 | 2026-11-10 | FAILED | 2026-11-09 19:02:49.546032+07 | 2026-11-09 20:20:17.631687+07
+
+== 2. Kesegaran ==
+        last_success_at        | data_until 
+-------------------------------+------------
+ 2026-12-01 01:58:38.695408+07 | 2026-11-30
+
+== 3. Jumlah baris per lapisan ==
+ layer |           table_name           | row_count 
+-------+--------------------------------+-----------
+ audit | dq_quarantine                  |      5090
+ audit | dq_result                      |       409
+ audit | etl_batch                      |        74
+ edw   | dim_cash_profile               |        25
+ edw   | dim_channel                    |         5
+ edw   | dim_currency                   |         2
+ edw   | dim_customer                   |     74685
+ edw   | dim_date                       |      2588
+ edw   | dim_instrument                 |        65
+ edw   | dim_order_profile              |       145
+ edw   | dim_promotion                  |         5
+ edw   | fact_cash_movement             |    632662
+ edw   | fact_fx_daily                  |      1544
+ edw   | fact_market_price_daily        |     61778
+ edw   | fact_order                     |   1861994
+ edw   | fact_portfolio_monthly         |   8389357
+ edw   | fact_trade                     |   1736287
+ int   | accounts                       |     62319
+ int   | cash_movements                 |    632662
+ int   | channels                       |         4
+ int   | customer_profile_history       |     76452
+ int   | customers                      |     62319
+ int   | fx_daily                       |      1544
+ int   | instrument_history             |        64
+ int   | instruments                    |        43
+ int   | market_price_daily             |     61778
+ int   | orders                         |   1861994
+ int   | promotions                     |         3
+ int   | ref_bi_rate                    |        70
+ int   | ref_fee_schedule               |         7
+ int   | ref_risk_matrix                |         3
+ int   | trades                         |   1736287
+ mart  | brokerage_daily                |     28500
+ mart  | churn_cohort                   |      4047
+ mart  | customer_concentration         |       213
+ mart  | executive_monthly              |        71
+ mart  | fee_revenue                    |       905
+ mart  | market_daily                   |      2191
+ mart  | portfolio_performance          |       213
+ mart  | portfolio_performance_customer |   1773094
+ mart  | promo_uplift                   |        71
+ mart  | risk_concentration             |      2982
+ mart  | suitability_mismatch           |      1273
+ mart  | trade_cube_daily               |    391861
+ stg   | accounts                       |         4
+ stg   | cash_movements                 |       557
+ stg   | channels                       |         4
+ stg   | customer_profile_history       |         4
+ stg   | customers                      |         4
+ stg   | fee_charges                    |         0
+ stg   | fx                             |         4
+ stg   | instrument_history             |         0
+ stg   | instruments                    |        43
+ stg   | nav                            |        36
+ stg   | orders                         |         0
+ stg   | prices                         |        93
+ stg   | promotions                     |         3
+ stg   | ref_bi_rate                    |        70
+ stg   | ref_fee_schedule               |         7
+ stg   | ref_risk_matrix                |         3
+ stg   | trades                         |         0
+
+== 4. Jumlah baris fakta ==
+          fakta          |  count  
+-------------------------+---------
+ fact_order              | 1861994
+ fact_trade              | 1736287
+ fact_cash_movement      |  632662
+ fact_portfolio_monthly  | 8389357
+ fact_market_price_daily |   61778
+ fact_fx_daily           |    1544
+
+== 5. Ukuran penyimpanan per schema ==
+ schema | ukuran  
+--------+---------
+ audit  | 2816 kB
+ edw    | 3796 MB
+ int    | 745 MB
+ mart   | 352 MB
+ stg    | 312 kB
+
+== 6. Karantina per alasan ==
+  source_table  |       reason        | count 
+----------------+---------------------+-------
+ trades         | DUPLICATE_POSTING   |  4957
+ cash_movements | NON_POSITIVE_AMOUNT |    50
+ trades         | ORPHAN_ORDER        |    30
+ orders         | FUTURE_TIMESTAMP    |    30
+ trades         | INVALID_PRICE       |    20
+ nav            | INVALID_NAV         |     1
+ nav            | DUPLICATE_ROW       |     1
+ nav            | NAV_SPIKE           |     1
+
+== 7. SCD2: jumlah entitas dengan >1 versi ==
+      dim       | count 
+----------------+-------
+ dim_customer   | 11877
+ dim_instrument |    15
+
+== 8. SCD2: contoh satu nasabah (versi + jumlah order per versi) ==
+ customer_sk | customer_id | risk_profile | income_band | kyc_status | valid_from |  valid_to  | is_current | jumlah_order 
+-------------+-------------+--------------+-------------+------------+------------+------------+------------+--------------
+           1 |           1 | agresif      | <5jt        | VERIFIED   | 2020-12-01 | 2024-07-21 | f          |           40
+           2 |           1 | moderat      | <5jt        | VERIFIED   | 2024-07-21 | 9999-12-31 | t          |           22
+
+== 9. Status order per bulan (12 bulan terakhir) ==
+ bulan  |  status  | count 
+--------+----------+-------
+ 202512 | CANCELED |  1455
+ 202512 | EXPIRED  |   382
+ 202512 | FILLED   | 39172
+ 202512 | PARTIAL  |   164
+ 202512 | REJECTED |  1264
+ 202601 | CANCELED |  1440
+ 202601 | EXPIRED  |   374
+ 202601 | FILLED   | 40748
+ 202601 | PARTIAL  |   149
+ 202601 | REJECTED |  1233
+ 202602 | CANCELED |  1485
+ 202602 | EXPIRED  |   340
+ 202602 | FILLED   | 50179
+ 202602 | PARTIAL  |   141
+ 202602 | REJECTED |  1173
+ 202603 | CANCELED |  1492
+ 202603 | EXPIRED  |   357
+ 202603 | FILLED   | 50654
+ 202603 | PARTIAL  |   129
+ 202603 | REJECTED |  1210
+ 202604 | CANCELED |  1544
+ 202604 | EXPIRED  |   425
+ 202604 | FILLED   | 43457
+ 202604 | PARTIAL  |   161
+ 202604 | REJECTED |  1281
+ 202605 | CANCELED |  1473
+ 202605 | EXPIRED  |   337
+ 202605 | FILLED   | 53776
+ 202605 | PARTIAL  |   164
+ 202605 | REJECTED |  1273
+ 202606 | CANCELED |  1487
+ 202606 | EXPIRED  |   363
+ 202606 | FILLED   | 50780
+ 202606 | PARTIAL  |   134
+ 202606 | REJECTED |  1164
+ 202607 | CANCELED |  1534
+ 202607 | EXPIRED  |   398
+ 202607 | FILLED   | 44557
+ 202607 | PARTIAL  |   164
+ 202607 | REJECTED |  1292
+ 202608 | CANCELED |  1641
+ 202608 | EXPIRED  |   408
+ 202608 | FILLED   | 41504
+ 202608 | PARTIAL  |   156
+ 202608 | REJECTED |  1345
+ 202609 | CANCELED |  1684
+ 202609 | EXPIRED  |   413
+ 202609 | FILLED   | 41609
+ 202609 | PARTIAL  |   163
+ 202609 | REJECTED |  1429
+ 202610 | CANCELED |  1757
+ 202610 | EXPIRED  |   475
+ 202610 | FILLED   | 39459
+ 202610 | PARTIAL  |   168
+ 202610 | REJECTED |  1292
+ 202611 | CANCELED |  1586
+ 202611 | EXPIRED  |   382
+ 202611 | FILLED   | 35476
+ 202611 | OPEN     |   309
+ 202611 | PARTIAL  |   170
+ 202611 | REJECTED |  1199
+
+== 10. Alert per aturan per bulan ==
+  bulan  |     rule_code     | sensitivity | count 
+---------+-------------------+-------------+-------
+ 2021-01 | REPEATED_MISMATCH | NORMAL      |     7
+ 2021-02 | REPEATED_MISMATCH | NORMAL      |     3
+ 2021-03 | REPEATED_MISMATCH | NORMAL      |     4
+ 2021-04 | REPEATED_MISMATCH | NORMAL      |     3
+ 2021-05 | REPEATED_MISMATCH | NORMAL      |     9
+ 2021-06 | REPEATED_MISMATCH | NORMAL      |     5
+ 2021-07 | REPEATED_MISMATCH | NORMAL      |     6
+ 2021-08 | REPEATED_MISMATCH | NORMAL      |    10
+ 2021-09 | REPEATED_MISMATCH | NORMAL      |     5
+ 2021-10 | REPEATED_MISMATCH | NORMAL      |    10
+ 2021-11 | REPEATED_MISMATCH | NORMAL      |    23
+ 2021-12 | REPEATED_MISMATCH | NORMAL      |    15
+ 2022-01 | REPEATED_MISMATCH | NORMAL      |     5
+ 2022-02 | REPEATED_MISMATCH | NORMAL      |    11
+ 2022-03 | REPEATED_MISMATCH | NORMAL      |     9
+ 2022-04 | REPEATED_MISMATCH | NORMAL      |     7
+ 2022-06 | REPEATED_MISMATCH | NORMAL      |     8
+ 2022-07 | REPEATED_MISMATCH | NORMAL      |     6
+ 2022-08 | PASS_THROUGH      | AML         |     1
+ 2022-08 | REPEATED_MISMATCH | NORMAL      |    11
+ 2022-09 | REPEATED_MISMATCH | NORMAL      |    17
+ 2022-10 | PASS_THROUGH      | AML         |     1
+ 2022-10 | REPEATED_MISMATCH | NORMAL      |    11
+ 2022-11 | REPEATED_MISMATCH | NORMAL      |    20
+ 2022-11 | STRUCTURING       | AML         |     2
+ 2022-12 | REPEATED_MISMATCH | NORMAL      |    17
+ 2023-01 | REPEATED_MISMATCH | NORMAL      |    14
+ 2023-02 | REPEATED_MISMATCH | NORMAL      |    15
+ 2023-03 | REPEATED_MISMATCH | NORMAL      |    31
+ 2023-04 | REPEATED_MISMATCH | NORMAL      |    26
+ 2023-04 | STRUCTURING       | AML         |     1
+ 2023-05 | REPEATED_MISMATCH | NORMAL      |    20
+ 2023-05 | STRUCTURING       | AML         |     3
+ 2023-06 | PASS_THROUGH      | AML         |     1
+ 2023-06 | REPEATED_MISMATCH | NORMAL      |    22
+ 2023-07 | REPEATED_MISMATCH | NORMAL      |    79
+ 2023-08 | REPEATED_MISMATCH | NORMAL      |    24
+ 2023-09 | REPEATED_MISMATCH | NORMAL      |    12
+ 2023-10 | REPEATED_MISMATCH | NORMAL      |    25
+ 2023-10 | STRUCTURING       | AML         |     1
+ 2023-11 | PASS_THROUGH      | AML         |     1
+ 2023-11 | REPEATED_MISMATCH | NORMAL      |    26
+ 2023-12 | PASS_THROUGH      | AML         |     1
+ 2023-12 | REPEATED_MISMATCH | NORMAL      |    31
+ 2024-01 | REPEATED_MISMATCH | NORMAL      |    12
+ 2024-01 | STRUCTURING       | AML         |     1
+ 2024-02 | PASS_THROUGH      | AML         |     2
+ 2024-02 | REPEATED_MISMATCH | NORMAL      |    25
+ 2024-03 | REPEATED_MISMATCH | NORMAL      |    33
+ 2024-03 | STRUCTURING       | AML         |     1
+ 2024-04 | REPEATED_MISMATCH | NORMAL      |    31
+ 2024-04 | STRUCTURING       | AML         |     3
+ 2024-05 | PASS_THROUGH      | AML         |     1
+ 2024-05 | REPEATED_MISMATCH | NORMAL      |    20
+ 2024-06 | PASS_THROUGH      | AML         |     2
+ 2024-06 | REPEATED_MISMATCH | NORMAL      |    29
+ 2024-07 | PASS_THROUGH      | AML         |     1
+ 2024-07 | REPEATED_MISMATCH | NORMAL      |    30
+ 2024-08 | PASS_THROUGH      | AML         |     1
+ 2024-08 | REPEATED_MISMATCH | NORMAL      |    32
+ 2024-08 | STRUCTURING       | AML         |     1
+ 2024-09 | REPEATED_MISMATCH | NORMAL      |    40
+ 2024-09 | STRUCTURING       | AML         |     3
+ 2024-10 | REPEATED_MISMATCH | NORMAL      |    36
+ 2024-11 | REPEATED_MISMATCH | NORMAL      |    48
+ 2024-12 | REPEATED_MISMATCH | NORMAL      |    17
+ 2024-12 | STRUCTURING       | AML         |     5
+ 2025-01 | REPEATED_MISMATCH | NORMAL      |    26
+ 2025-01 | STRUCTURING       | AML         |     3
+ 2025-02 | PASS_THROUGH      | AML         |     1
+ 2025-02 | REPEATED_MISMATCH | NORMAL      |    65
+ 2025-02 | STRUCTURING       | AML         |     1
+ 2025-03 | REPEATED_MISMATCH | NORMAL      |    15
+ 2025-04 | REPEATED_MISMATCH | NORMAL      |    19
+ 2025-05 | PASS_THROUGH      | AML         |     1
+ 2025-05 | REPEATED_MISMATCH | NORMAL      |    35
+ 2025-05 | STRUCTURING       | AML         |     1
+ 2025-06 | PASS_THROUGH      | AML         |     1
+ 2025-06 | REPEATED_MISMATCH | NORMAL      |    39
+ 2025-07 | PASS_THROUGH      | AML         |     1
+ 2025-07 | REPEATED_MISMATCH | NORMAL      |    41
+ 2025-08 | PASS_THROUGH      | AML         |     1
+ 2025-08 | REPEATED_MISMATCH | NORMAL      |    36
+ 2025-08 | STRUCTURING       | AML         |     2
+ 2025-09 | PASS_THROUGH      | AML         |     1
+ 2025-09 | REPEATED_MISMATCH | NORMAL      |    36
+ 2025-10 | PASS_THROUGH      | AML         |     1
+ 2025-10 | REPEATED_MISMATCH | NORMAL      |    31
+ 2025-10 | STRUCTURING       | AML         |     6
+ 2025-11 | PASS_THROUGH      | AML         |     1
+ 2025-11 | REPEATED_MISMATCH | NORMAL      |    40
+ 2025-11 | STRUCTURING       | AML         |     2
+ 2025-12 | REPEATED_MISMATCH | NORMAL      |    31
+ 2025-12 | STRUCTURING       | AML         |     2
+ 2026-01 | REPEATED_MISMATCH | NORMAL      |    23
+ 2026-02 | REPEATED_MISMATCH | NORMAL      |    14
+ 2026-02 | STRUCTURING       | AML         |     2
+ 2026-03 | REPEATED_MISMATCH | NORMAL      |    13
+ 2026-03 | STRUCTURING       | AML         |     3
+ 2026-04 | REPEATED_MISMATCH | NORMAL      |    12
+ 2026-04 | STRUCTURING       | AML         |     3
+ 2026-05 | PASS_THROUGH      | AML         |     1
+ 2026-05 | REPEATED_MISMATCH | NORMAL      |     7
+ 2026-05 | STRUCTURING       | AML         |     1
+ 2026-06 | PASS_THROUGH      | AML         |     2
+ 2026-06 | REPEATED_MISMATCH | NORMAL      |     6
+ 2026-06 | STRUCTURING       | AML         |     1
+ 2026-07 | PASS_THROUGH      | AML         |     1
+ 2026-07 | REPEATED_MISMATCH | NORMAL      |    18
+ 2026-07 | STRUCTURING       | AML         |     2
+ 2026-08 | PASS_THROUGH      | AML         |     1
+ 2026-08 | REPEATED_MISMATCH | NORMAL      |    34
+ 2026-08 | STRUCTURING       | AML         |     3
+ 2026-09 | REPEATED_MISMATCH | NORMAL      |    35
+ 2026-09 | STRUCTURING       | AML         |     2
+
+    min     |    max     | count 
+------------+------------+-------
+ 2021-01-20 | 2026-09-30 |  1556
+
+== 11. Alert terlihat per role (RLS) ==
+SET
+  role  | count 
+--------+-------
+ r_risk |  1476
+
+RESET
+SET
+     role     | count 
+--------------+-------
+ r_compliance |  1556
+
+RESET
+== 12. Varians fee per bulan (hanya bulan tidak nol) ==
+ year_month |  varians  | transaksi_bervarians | fee_dibebaskan 
+------------+-----------+----------------------+----------------
+ 2021-01    |     -0.01 |                    1 |           0.00
+ 2021-02    |     -0.01 |                    1 |           0.00
+ 2021-03    |     -0.01 |                    1 |           0.00
+ 2021-05    |     -0.01 |                    1 |           0.00
+ 2021-06    |     -0.01 |                    1 |           0.00
+ 2021-08    |     -0.01 |                    1 |           0.00
+ 2021-09    |     -0.04 |                    4 |           0.00
+ 2021-11    |      0.00 |                    0 |    32338651.42
+ 2021-12    |     -0.07 |                    7 |           0.00
+ 2022-01    |     -0.01 |                    1 |           0.00
+ 2022-02    |     -0.01 |                    1 |           0.00
+ 2022-03    |     -0.01 |                    1 |           0.00
+ 2022-07    |     -0.01 |                    1 |           0.00
+ 2022-09    |     -0.03 |                    3 |           0.00
+ 2022-10    |     -0.02 |                    2 |           0.00
+ 2022-11    |     -0.01 |                    1 |           0.00
+ 2022-12    |     -0.01 |                    1 |           0.00
+ 2023-01    |     -0.01 |                    1 |           0.00
+ 2023-02    |     -0.01 |                    1 |           0.00
+ 2023-04    |     -0.03 |                    3 |           0.00
+ 2023-05    |     -0.04 |                    4 |           0.00
+ 2023-06    |     -0.03 |                    3 |           0.00
+ 2023-07    |  39963.55 |                   58 |    84384010.30
+ 2023-08    |  76556.57 |                  100 |           0.00
+ 2023-09    | 100809.47 |                  101 |           0.00
+ 2023-10    |  67670.99 |                   86 |           0.00
+ 2023-11    |  87648.38 |                  109 |           0.00
+ 2023-12    |  62716.69 |                   88 |           0.00
+ 2024-01    | 123736.38 |                  134 |           0.00
+ 2024-02    |  86428.37 |                  115 |           0.00
+ 2024-03    | 115906.86 |                  132 |           0.00
+ 2024-04    | 123515.30 |                  135 |           0.00
+ 2024-05    | 122222.39 |                  133 |           0.00
+ 2024-06    |  95477.00 |                  132 |           0.00
+ 2024-07    |  97617.99 |                  141 |           0.00
+ 2024-08    | 125137.00 |                  151 |           0.00
+ 2024-09    | 119670.88 |                  135 |           0.00
+ 2024-10    | 106390.40 |                  144 |           0.00
+ 2024-11    | 123975.10 |                  142 |           0.00
+ 2024-12    | 138371.70 |                  164 |           0.00
+ 2025-01    | 127604.20 |                  144 |           0.00
+ 2025-02    | 105976.00 |                  173 |   115451562.85
+ 2025-03    | 134284.60 |                  200 |           0.00
+ 2025-04    | 154432.78 |                  181 |           0.00
+ 2025-05    | 108176.30 |                  126 |           0.00
+ 2025-06    | 173364.42 |                  176 |           0.00
+ 2025-07    | 171820.16 |                  178 |           0.00
+ 2025-08    | 160012.92 |                  167 |           0.00
+ 2025-09    | 162873.90 |                  182 |           0.00
+ 2025-10    | 180849.86 |                  200 |           0.00
+ 2025-11    | 195201.62 |                  185 |           0.00
+ 2025-12    | 226409.34 |                  196 |           0.00
+ 2026-01    | 201748.42 |                  193 |           0.00
+ 2026-02    | 244443.92 |                  250 |           0.00
+ 2026-03    | 226254.58 |                  241 |           0.00
+ 2026-04    | 180098.36 |                  218 |           0.00
+ 2026-05    | 186554.78 |                  224 |           0.00
+ 2026-06    | 184434.82 |                  252 |           0.00
+ 2026-07    | 161359.98 |                  210 |           0.00
+ 2026-08    | 221463.76 |                  220 |           0.00
+ 2026-09    | 196609.14 |                  213 |           0.00
+
+  fee_aktual   |  fee_jadwal   |  varians   | transaksi_bervarians 
+---------------+---------------+------------+----------------------
+ 6439829479.13 | 6434311690.65 | 5517788.48 |                 6369
+
+== 13. Contoh OLAP: fee Nov 2026 per kanal dan kelas aset (slice + roll-up) ==
+ channel_group | asset_class | transaksi |  fee_aktual  
+---------------+-------------+-----------+--------------
+ MOBILE        | REKSA_DANA  |     10538 |         0.00
+ MOBILE        | SAHAM       |     16465 | 105099547.41
+ MOBILE        |             |     27003 | 105099547.41
+ WEB           | REKSA_DANA  |      3561 |         0.00
+ WEB           | SAHAM       |      5414 |  33500976.86
+ WEB           |             |      8975 |  33500976.86
+               |             |     35978 | 138600524.27
+
+== 14. Cek DQ batch terakhir ==
+         check_name         |         table_name         | severity | failed_rows | passed 
+----------------------------+----------------------------+----------+-------------+--------
+ fact_vs_int_orders         | edw.fact_order             | CRITICAL |           0 | t
+ recon_cash                 | int.cash_movements         | CRITICAL |           0 | t
+ recon_orders               | int.orders                 | CRITICAL |           0 | t
+ recon_trades               | int.trades                 | CRITICAL |           0 | t
+ unknown_cash_profile_share | edw.fact_cash_movement     | CRITICAL |           0 | t
+ ihsg_missing_weekday       | int.market_price_daily     | WARN     |           1 | t
+ invalid_email              | int.customers              | WARN     |         200 | t
+ negative_units             | edw.fact_portfolio_monthly | WARN     |          58 | f
+ price_estimated_today      | int.market_price_daily     | WARN     |           0 | t
+ price_stale_3d             | int.market_price_daily     | WARN     |           0 | t
+ unknown_channel_share      | edw.fact_order             | WARN     |           0 | t
+ unknown_customer_share     | edw.fact_order             | WARN     |           0 | t
+

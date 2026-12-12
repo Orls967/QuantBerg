@@ -24,6 +24,7 @@ from qb.app.data import (
 )
 from qb.app.i18n import (
     MONTH_ABBR,
+    TRANSLATIONS,
     _parse_date_like,
     fmt_compact,
     fmt_date,
@@ -36,8 +37,11 @@ from qb.app.i18n import (
     t,
     translate_columns,
 )
+from qb.app.glossary import glossary_sections, search_column_labels
 from qb.app.kpi_targets import KPI_TARGETS, target_met
-from qb.app.theme import ThemePalette, render_themed_table
+from qb.app.pages_registry import purpose_tables
+from qb.app.table_catalog import KIND_KEYS, find_table_names, get_table_info, reader_roles, resolve_table_name
+from qb.app.theme import ThemePalette, build_themed_table_html, get_palette, render_themed_table
 
 PAGE_SIZE = 100
 QUICK_PRESETS: tuple[str, ...] = ("1M", "6M", "1Y", "ALL")
@@ -750,13 +754,63 @@ def build_kpi_snapshot_note(
 
 
 def build_page_purpose_html(purpose_key: str, lang: str = "id") -> str:
-    """Kotak tiga baris di bawah judul: Untuk · Keputusan yang dibantu · Sumber data (teks dari i18n)."""
-    rows = []
-    for part in ("for", "decision", "source"):
-        label = html.escape(t(f"purpose.label_{part}", lang=lang))
-        body = html.escape(t(f"purpose.{purpose_key}.{part}", lang=lang))
-        rows.append(f'<div class="qb-purpose-{part}"><strong>{label}:</strong> {body}</div>')
-    return f'<div class="qb-purpose-box" data-purpose="{html.escape(purpose_key)}">{"".join(rows)}</div>'
+    """Baris "Untuk" dan label "Sumber data" kotak konteks (Perbaikan 13 A1); nama tabel menyusul sebagai tombol."""
+    label_for = html.escape(t("purpose.label_for", lang=lang))
+    body = html.escape(t(f"purpose.{purpose_key}.for", lang=lang))
+    return (
+        f'<div class="qb-purpose-box" data-purpose="{html.escape(purpose_key)}">'
+        f'<div class="qb-purpose-for"><strong>{label_for}:</strong> {body}</div></div>'
+    )
+
+
+def build_glossary_html(
+    page: str,
+    date_window: tuple[date, date] | None,
+    lang: str = "id",
+    extra_note: str | None = None,
+) -> str:
+    """Isi tab Tentang data (Perbaikan 13 C): jendela data, lalu istilah KPI, kolom tabel, dan istilah grafik."""
+    parts = [f'<h4>{html.escape(t("glossary.title", lang=lang))}</h4>']
+    if date_window is not None:
+        win_str = f"{fmt_date(date_window[0], lang=lang)} – {fmt_date(date_window[1], lang=lang)}"
+        parts.append(f'<p><strong>{html.escape(t("about.window_label", lang=lang))}:</strong> {html.escape(win_str)}</p>')
+    if extra_note:
+        parts.append(f'<p><strong>{html.escape(t("about.notes_label", lang=lang))}:</strong> {html.escape(extra_note)}</p>')
+    for title_key, entries in glossary_sections(page, lang):
+        rows = "".join(
+            f"<div><dt>{html.escape(e.label)}</dt><dd>{html.escape(e.definition)}</dd></div>" for e in entries
+        )
+        parts.append(f'<h5>{html.escape(t(title_key, lang=lang))}</h5><dl class="qb-glossary">{rows}</dl>')
+    return f'<div class="qb-about-card">{"".join(parts)}</div>'
+
+
+def build_table_info_html(name: str, palette: ThemePalette, lang: str = "id") -> str:
+    """Isi popup info tabel dari qb/app/table_catalog.py (tanpa baris tabel asal, yang berupa tombol)."""
+    info = get_table_info(name)
+    idx = 1 if lang == "en" else 0
+    roles = reader_roles(info.name)
+    readers = ", ".join(role_label(r, lang=lang) for r in roles) if roles else t("tableinfo.readers_none", lang=lang)
+    facts = (
+        ("tableinfo.grain", info.grain[idx]),
+        ("tableinfo.kind", t(KIND_KEYS[info.kind], lang=lang)),
+        ("tableinfo.refresh", info.refresh[idx]),
+        ("tableinfo.readers", readers),
+    )
+    rows = "".join(
+        f"<p><strong>{html.escape(t(k, lang=lang))}:</strong> {html.escape(v)}</p>" for k, v in facts
+    )
+    cols_df = pd.DataFrame(
+        {
+            t("tableinfo.col_name", lang=lang): [c.name for c in info.columns],
+            t("tableinfo.col_meaning", lang=lang): [c.meaning[idx] for c in info.columns],
+        }
+    )
+    return (
+        f'<div class="qb-table-info" data-table="{html.escape(info.name)}">'
+        f"<h4><code>{html.escape(info.name)}</code></h4>{rows}"
+        f'<p><strong>{html.escape(t("tableinfo.columns", lang=lang))}:</strong></p>'
+        f"{build_themed_table_html(cols_df, palette, max_height=420, wrap=True)}</div>"
+    )
 
 
 def build_kpi_card_html(spec: KpiSpec, palette: ThemePalette, lang: str = "id") -> str:
@@ -818,6 +872,176 @@ def build_kpi_card_html(spec: KpiSpec, palette: ThemePalette, lang: str = "id") 
 # Pembantu Streamlit (B5, B6, B7, B8, A5)
 # =========================================================================
 
+TABLE_INFO_PENDING = "_tblinfo_pending"
+TABLE_INFO_STACK = "_tblinfo_stack"
+
+
+def _request_table_info(name: str) -> None:
+    """Callback tombol: catat tabel yang diminta; popup dibuka render_pending_table_info() di awal run."""
+    import streamlit as st
+
+    st.session_state[TABLE_INFO_PENDING] = name
+    st.session_state["_show_logout_dialog"] = False  # Streamlit hanya mengizinkan satu dialog per run
+
+
+def _push_table_info(name: str) -> None:
+    import streamlit as st
+
+    st.session_state[TABLE_INFO_STACK] = [*st.session_state.get(TABLE_INFO_STACK, []), name]
+
+
+def _pop_table_info() -> None:
+    import streamlit as st
+
+    st.session_state[TABLE_INFO_STACK] = st.session_state.get(TABLE_INFO_STACK, [])[:-1]
+
+
+def show_table_info(name: str) -> None:
+    """Satu-satunya popup info tabel (Perbaikan 13 A2), dipakai semua titik yang menyebut nama tabel.
+
+    Tabel asal di dalam popup juga tombol: isinya berganti di popup yang sama, dengan tombol kembali.
+    """
+    import streamlit as st
+
+    lang = get_lang()
+    st.session_state[TABLE_INFO_STACK] = [get_table_info(name).name]
+
+    @st.dialog(t("tableinfo.title", lang=lang), width="large")
+    def _dialog() -> None:
+        stack = st.session_state.get(TABLE_INFO_STACK) or [get_table_info(name).name]
+        info = get_table_info(stack[-1])
+        if len(stack) > 1:
+            st.button(
+                t("tableinfo.back", lang=lang, name=stack[-2]),
+                icon=":material/arrow_back:",
+                key="tblinfo_dlg_back",
+                type="tertiary",
+                on_click=_pop_table_info,
+            )
+        palette = get_palette(st.session_state.get("theme"))
+        st.markdown(build_table_info_html(info.name, palette, lang=lang), unsafe_allow_html=True)
+        linked = [src for src in info.sources if resolve_table_name(src)]
+        external = [src for src in info.sources if not resolve_table_name(src)]
+        st.markdown(f"**{t('tableinfo.sources', lang=lang)}:**")
+        if info.name == "mart.etl_layer_counts":
+            st.markdown(t("tableinfo.sources_all_dw", lang=lang))
+        elif not info.sources:
+            st.markdown(t("tableinfo.sources_none", lang=lang))
+        if external:
+            st.markdown(", ".join(external))
+        if linked:
+            with st.container(horizontal=True, key="qb_tbllinks_dlg"):
+                for src in linked:
+                    st.button(
+                        src, key=f"tblinfo_dlg_{len(stack)}_{src}", type="tertiary", on_click=_push_table_info, args=(src,)
+                    )
+
+    _dialog()
+
+
+def render_pending_table_info() -> None:
+    """Buka popup yang diminta klik terakhir. Dipanggil sekali per run sebelum isi halaman dirender."""
+    import streamlit as st
+
+    name = st.session_state.pop(TABLE_INFO_PENDING, None)
+    if name and resolve_table_name(name):
+        show_table_info(name)
+
+
+def table_info_button(name: str, scope: str, label: str | None = None, icon: str | None = None) -> None:
+    """Satu tombol bergaya tautan untuk satu tabel katalog. scope membuat kunci widget unik per titik."""
+    import streamlit as st
+
+    full = get_table_info(name).name
+    st.button(
+        label if label is not None else full,
+        key=f"tblinfo_{scope}_{full}",
+        type="tertiary",
+        icon=icon,
+        on_click=_request_table_info,
+        args=(full,),
+    )
+
+
+def render_table_links(names: Sequence[str], scope: str, label: str | None = None, note: str | None = None) -> None:
+    """Deretan tombol info tabel: "Label: nama · nama (catatan)"."""
+    import streamlit as st
+
+    if not names:
+        return
+    lead = label if label is not None else t("tableinfo.links_label")
+    with st.container(horizontal=True, vertical_alignment="center", key=f"qb_tbllinks_{scope}"):
+        if lead:
+            st.markdown(f'<span class="qb-links-label">{html.escape(lead)}:</span>', unsafe_allow_html=True, width="content")
+        for name in names:
+            table_info_button(name, scope)
+        if note:
+            st.markdown(f'<span class="qb-links-note">({html.escape(note)})</span>', unsafe_allow_html=True, width="content")
+
+
+def _render_purpose_box(purpose_key: str, roles: tuple[str, ...], lang: str) -> None:
+    """Kotak konteks: Untuk + Sumber data, dengan satu tombol info per tabel sumber (Perbaikan 13 A1, A2)."""
+    import streamlit as st
+
+    note_key = f"purpose.{purpose_key}.source_note"
+    note = t(note_key, lang=lang) if note_key in TRANSLATIONS[lang] else None
+    with st.container(key="qb_purpose_box"):
+        st.markdown(build_page_purpose_html(purpose_key, lang=lang), unsafe_allow_html=True)
+        render_table_links(
+            purpose_tables(purpose_key, roles), "purpose", label=t("purpose.label_source", lang=lang), note=note
+        )
+
+
+def render_detail_controls(
+    sources: dict[str, tuple[str, str]],
+    source_key: str,
+    search_key: str,
+    lang: str,
+) -> tuple[str, str]:
+    """Kontrol tab Tabel detail: pilihan sumber + tombol info tabel, kotak pencarian + kolom yang dicari.
+
+    sources: kode -> (kunci i18n label, nama tabel di katalog[, tabel untuk daftar kolom pencarian]).
+    """
+    import streamlit as st
+
+    codes = list(sources)
+    if len(codes) > 1:
+        c_src, c_info, c_search = st.columns([1.5, 0.14, 1.4])
+        with c_src:
+            choice = st.selectbox(
+                t("common.table_source", lang=lang),
+                options=codes,
+                format_func=lambda k, _l=lang: t(sources[k][0], lang=_l),
+                key=source_key,
+            )
+        with c_info:
+            with st.container(key=f"qb_srcinfo_{source_key}"):
+                full = get_table_info(sources[choice][1]).name
+                st.button(
+                    "",
+                    icon=":material/info:",
+                    key=f"tblinfo_{source_key}_{full}",
+                    type="tertiary",
+                    help=t("tableinfo.button_help", lang=lang, name=full),
+                    on_click=_request_table_info,
+                    args=(full,),
+                )
+        search_col = c_search
+    else:
+        choice = codes[0]
+        render_table_links([sources[choice][1]], source_key, label=t("common.table_source", lang=lang))
+        search_col = st.container()
+    with search_col:
+        query = st.text_input(
+            t("common.search", lang=lang),
+            placeholder=t("common.search_placeholder", lang=lang),
+            key=search_key,
+        )
+        cols_table = sources[choice][-1]
+        st.caption(t("common.search_columns", lang=lang, cols=", ".join(search_column_labels(cols_table, lang))))
+    return choice, (query or "").strip()
+
+
 def render_page_header(
     page_key: str,
     session: Any,
@@ -865,7 +1089,7 @@ def render_page_header(
     st.title(t(f"page.{page_key}", lang=lang))
     st.caption(t(subtitle_key, lang=lang))
     if purpose_key:
-        st.markdown(build_page_purpose_html(purpose_key, lang=lang), unsafe_allow_html=True)
+        _render_purpose_box(purpose_key, tuple(session.roles), lang)
     if latest_date is not None:
         page_note = t("freshness.page_data_until", lang=lang, date=fmt_date(latest_date, lang=lang))
         st.markdown(f'<div class="qb-page-data-note">{html.escape(page_note)}</div>', unsafe_allow_html=True)
@@ -988,7 +1212,11 @@ def render_kpi_row(
                     if spec.info_body:
                         st.write(spec.info_body)
                     if spec.info_source:
-                        st.caption(f"{t('common.data_source_label', lang=active)}: `{spec.info_source}`")
+                        render_table_links(
+                            [get_table_info(spec.info_source).name],
+                            f"kpi_{spec.key}",
+                            label=t("common.data_source_label", lang=active),
+                        )
             if spec.action_label and spec.on_action is not None:
                 st.button(
                     spec.action_label,
@@ -1193,6 +1421,11 @@ def _download_toast_callback(lang: str) -> None:
     st.toast(t("toast.csv_downloaded", lang=lang))
 
 
+def dataframe_csv_bytes(raw_df: pd.DataFrame, lang: str) -> bytes:
+    """CSV nilai asli dengan judul kolom sesuai bahasa aktif."""
+    return translate_columns(raw_df, lang=lang).to_csv(index=False).encode("utf-8")
+
+
 def render_paginated_table_with_csv(
     display_df: pd.DataFrame,
     raw_df: pd.DataFrame,
@@ -1240,6 +1473,7 @@ def render_paginated_table_with_csv(
     )
     st.caption(f"{count_note} {page_range_note}{scope_note}")
     render_themed_table(sliced.df, palette)
+    render_table_links(_tables_in_frame(sliced.df), table_key)
 
     if sliced.total_pages > 1:
         p1, p2, p3 = st.columns([1.2, 2.0, 1.2])
@@ -1267,7 +1501,7 @@ def render_paginated_table_with_csv(
                 args=(page_key, 1, sliced.total_pages),
             )
 
-    csv_bytes = translate_columns(raw_df, lang=active).to_csv(index=False).encode("utf-8")
+    csv_bytes = dataframe_csv_bytes(raw_df, active)
     if show_inline_csv:
         st.download_button(
             label=t("common.download_csv", lang=active),
@@ -1279,6 +1513,12 @@ def render_paginated_table_with_csv(
             args=(active,),
         )
     return csv_bytes
+
+
+def _tables_in_frame(df: pd.DataFrame, caption: str | None = None) -> list[str]:
+    """Nama tabel katalog yang tampil di sel tabel atau keterangannya."""
+    cells = [v for col in df.columns for v in df[col].unique() if isinstance(v, str)]
+    return find_table_names(*cells, caption)
 
 
 def render_section_table(
@@ -1306,43 +1546,68 @@ def render_section_table(
     render_themed_table(display_df, palette, max_height=max_height, wrap=wrap)
     if caption:
         st.caption(caption)
+    # Perbaikan 13 A2: sel tabel HTML tidak bisa berisi tombol, jadi tombol info ditaruh tepat di bawahnya
+    render_table_links(_tables_in_frame(display_df, caption), re.sub(r"\W+", "_", title.lower()))
 
 
-def render_about_data_card(
-    marts: Sequence[str],
-    date_window: tuple[date, date],
-    kpi_definitions: Sequence[tuple[str, str]],
-    access_note: str,
+def _wbr(value: Any) -> str:
+    """Nama kolom panjang boleh patah setelah garis bawah, bukan di tengah kata."""
+    return html.escape(str(value)).replace("_", "_<wbr>")
+
+
+def render_link_table(
+    headers: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    widths: Sequence[float],
+    scope: str,
+) -> None:
+    """Tabel yang selnya bisa berisi tombol info tabel (Perbaikan 13 D).
+
+    Sel berupa teks, atau tuple nama tabel katalog yang dirender sebagai tombol.
+    """
+    import streamlit as st
+
+    with st.container(key=f"qb_linktable_{scope}", gap=None):
+        with st.container(key=f"qb_linkrow_{scope}_head"):
+            for col, head in zip(st.columns(widths, gap="xsmall"), headers):
+                col.markdown(f'<div class="qb-link-head">{html.escape(head)}</div>', unsafe_allow_html=True)
+        for i, row in enumerate(rows):
+            with st.container(key=f"qb_linkrow_{scope}_{i}"):
+                for col, cell in zip(st.columns(widths, gap="xsmall"), row):
+                    with col:
+                        if isinstance(cell, tuple):
+                            for name in cell:
+                                table_info_button(name, f"{scope}{i}", label=name.removeprefix("edw.") if len(cell) > 1 else None)
+                        else:
+                            st.markdown(f'<div class="qb-link-cell">{_wbr(cell)}</div>', unsafe_allow_html=True)
+
+
+def render_glossary_tab(
+    page: str,
+    tables: Sequence[str],
+    date_window: tuple[date, date] | None,
     lang: str | None = None,
     extra_note: str | None = None,
 ) -> None:
-    """Tab 'Tentang data': sumber mart, jendela data, definisi KPI, dan catatan hak akses."""
+    """Tab 'Tentang data': glosarium semua istilah di halaman, lalu nama tabel dengan tombol info (Perbaikan 13 C)."""
     import streamlit as st
 
     active = lang or get_lang()
-    marts_html = ", ".join(f"<code>{html.escape(m)}</code>" for m in marts)
-    win_str = f"{fmt_date(date_window[0], lang=active)} – {fmt_date(date_window[1], lang=active)}"
-    defs_li = "".join(
-        f"<li><strong>{html.escape(name)}:</strong> {html.escape(desc)}</li>"
-        for name, desc in kpi_definitions
-    )
-    extra_html = (
-        f'<p><strong>{html.escape(t("about.notes_label", lang=active))}:</strong> {html.escape(extra_note)}</p>'
-        if extra_note
-        else ""
-    )
-    st.markdown(
-        '<div class="qb-about-card">'
-        f'<h4>{html.escape(t("about.title", lang=active))}</h4>'
-        f'<p><strong>{html.escape(t("about.marts_label", lang=active))}:</strong> {marts_html}</p>'
-        f'<p><strong>{html.escape(t("about.window_label", lang=active))}:</strong> {html.escape(win_str)}</p>'
-        f'<p><strong>{html.escape(t("about.access_label", lang=active))}:</strong> {html.escape(access_note)}</p>'
-        f"{extra_html}"
-        f'<p><strong>{html.escape(t("about.kpi_defs_label", lang=active))}:</strong></p>'
-        f"<ul>{defs_li}</ul>"
-        "</div>",
-        unsafe_allow_html=True,
-    )
+    idx = 1 if active == "en" else 0
+    st.markdown(build_glossary_html(page, date_window, lang=active, extra_note=extra_note), unsafe_allow_html=True)
+    if not tables:
+        return
+    st.markdown(f"**{t('glossary.group_tables', lang=active)}**")
+    with st.container(key="qb_glossary_tables"):
+        for name in tables:
+            info = get_table_info(name)
+            with st.container(horizontal=True, vertical_alignment="center", key=f"qb_tbllinks_gloss_{info.short_name}"):
+                table_info_button(name, "gloss")
+                st.markdown(
+                    f'<span class="qb-links-note">{html.escape(info.grain[idx])}</span>',
+                    unsafe_allow_html=True,
+                    width="content",
+                )
 
 
 def render_downloads_tab_content(
@@ -1354,6 +1619,7 @@ def render_downloads_tab_content(
     date_window: tuple[date, date],
     source_label: str,
     lang: str | None = None,
+    table: str | None = None,
 ) -> None:
     """Tab 'Unduhan': ringkasan dataset lengkap dan tombol unduh CSV seluruh baris."""
     import streamlit as st
@@ -1373,6 +1639,8 @@ def render_downloads_tab_content(
         "</div>",
         unsafe_allow_html=True,
     )
+    if table:
+        render_table_links([get_table_info(table).name], download_key)
     st.download_button(
         label=t("downloads.cta", lang=active),
         data=csv_bytes,

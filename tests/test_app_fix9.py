@@ -180,18 +180,19 @@ def test_fix9_b1_every_clickable_chart_is_versioned_synced_and_hinted():
 # Butir 2 + 3 + 5: AUM & fee sejak awal, grafik dual-axis 1/2 lebar, toolbar hover
 # ---------------------------------------------------------------------------
 
-def test_fix9_b2_b3_b5_exec_overview_charts():
-    at = _login("u_exec")
-    specs = _plotly_specs(at)
-    main = next(s for s in specs if any(tr.get("name") == t("overview.series_aum", lang="id") for tr in s["data"]))
-    names = {tr.get("name"): tr for tr in main["data"]}
-    # Butir 2: AUM (sumbu kiri) + fee (sumbu kanan) tampil tanpa menekan 'Sorot fee'
-    assert t("overview.series_fee", lang="id") in names
-    assert names[t("overview.series_fee", lang="id")].get("yaxis") == "y2"
-    assert main["layout"]["yaxis2"]["side"] == "right"
-    # Perbaikan 12: tombol 'Sorot fee' dihapus; fee tampil langsung. Hanya satu grafik di varian eksekutif.
+def test_fix9_b2_b3_b5_overview_dual_axis_chart():
+    # Perbaikan 13 B2: grafik AUM/fee varian eksekutif dihapus. Aturan sumbu ganda, legenda, dan toolbar
+    # kini diperiksa pada grafik Ringkasan varian operasional.
+    at_exec = _login("u_exec")
+    assert _plotly_specs(at_exec) == []
+    assert not any((b.key or "").startswith("kpi_act_") for b in at_exec.button)
+
+    specs = _plotly_specs(_login("u_ops"))
     assert len(specs) == 1
-    assert not any((b.key or "").startswith("kpi_act_") for b in at.button)
+    main = specs[0]
+    names = {tr.get("name"): tr for tr in main["data"]}
+    assert names[t("overview.axis_orders", lang="id")].get("yaxis") == "y2"
+    assert main["layout"]["yaxis2"]["side"] == "right"
     # Legenda di atas, judul sumbu kanan dengan automargin
     assert main["layout"]["legend"]["y"] > 1 and main["layout"]["legend"]["yanchor"] == "bottom"
     assert main["layout"]["yaxis2"]["automargin"] is True

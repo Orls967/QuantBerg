@@ -1287,6 +1287,12 @@ def fetch_brokerage_monthly_agg(
     return query_df(conn, sql, {"start_date": start_date, "end_date": end_date})
 
 
+def fetch_etl_layer_counts(conn: Any, roles: Iterable[str]) -> pd.DataFrame:
+    """Perbaikan 13 D3: jumlah baris pasti per tabel DW (view agregat sql/dw/75_etl_overview.sql, tanpa data nasabah)."""
+    _require_mart(roles, "etl_layer_counts")
+    return query_df(conn, "SELECT layer, table_name, row_count FROM mart.etl_layer_counts")
+
+
 def fetch_brokerage_daily_agg(
     conn: Any,
     roles: Iterable[str],
@@ -1299,6 +1305,8 @@ def fetch_brokerage_daily_agg(
     SELECT
         full_date,
         sum(orders) AS orders,
+        sum(filled_orders) AS filled_orders,
+        sum(rejected_orders) AS rejected_orders,
         sum(filled_value_idr) AS filled_value_idr
     FROM mart.brokerage_daily
     WHERE full_date BETWEEN %(start_date)s AND %(end_date)s

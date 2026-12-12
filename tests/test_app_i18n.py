@@ -110,7 +110,7 @@ def test_no_hardcoded_display_labels_in_view_files():
         "form_submit_button",
     }
     view_files = [ROOT / "app/streamlit_app.py", *sorted((ROOT / "app/views").glob("*.py"))]
-    assert len(view_files) == 8
+    assert len(view_files) == 9  # Perbaikan 13: + etl_process.py
 
     for path in view_files:
         tree = ast.parse(path.read_text(), filename=str(path))

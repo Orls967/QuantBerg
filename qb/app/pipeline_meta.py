@@ -82,7 +82,7 @@ PIPELINE_TASKS: tuple[PipelineTask, ...] = (
         ("Menyalin baris OLTP yang berubah di jendela run, data pribadi disamarkan.",
          "Copies OLTP rows changed within the run window, with personal data masked."),
         ("OLTP ops.* (login baca-saja)", "OLTP ops.* (read-only login)"),
-        ("stg.* (12 tabel)", "stg.* (12 tables)"),
+        ("stg.* (11 tabel)", "stg.* (11 tables)"),
     ),
     PipelineTask(
         "etl", "load_files", "qb.extract.files",

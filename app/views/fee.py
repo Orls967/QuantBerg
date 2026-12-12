@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from qb.app.auth import AuthSession
-from qb.app.charts import apply_compact_numeric_axis, apply_monthly_axis_labels
+from qb.app.charts import apply_compact_numeric_axis, apply_monthly_axis_labels, build_tooltip
 from qb.app.data import (
     DataAccessError,
     detail_total_rows,
@@ -20,7 +20,6 @@ from qb.app.data import (
     fetch_fee_by_channel_asset,
     fetch_fee_detail,
     fetch_fee_monthly_trend,
-    fetch_promo_uplift,
     fetch_promo_uplift_series,
     get_date_bounds_for_fee,
 )
@@ -36,7 +35,7 @@ from qb.app.i18n import (
     translate_columns,
     value_label,
 )
-from qb.app.pages_registry import can_access_mart
+from qb.app.pages_registry import can_access_mart, purpose_tables
 from qb.app.theme import (
     PLOTLY_CONFIG,
     MARKER_SYMBOLS,
@@ -49,8 +48,10 @@ from qb.app.ui import (
     SeriesDelta,
     compute_period_delta,
     compute_signed_idr_period_delta,
-    render_about_data_card,
+    dataframe_csv_bytes,
+    render_detail_controls,
     render_downloads_tab_content,
+    render_glossary_tab,
     render_kpi_row,
     render_loading_skeleton,
     render_page_header,
@@ -80,24 +81,16 @@ def _format_fee_df(df: pd.DataFrame, data_until=None) -> pd.DataFrame:
     return translate_columns(out)
 
 
-def _format_marketing_df(df: pd.DataFrame, source_key: str, data_until=None) -> pd.DataFrame:
+def _format_cohort_df(df: pd.DataFrame, data_until=None) -> pd.DataFrame:
     if df.empty:
         return translate_columns(df)
     lang = get_lang()
     out = df.copy()
-    if source_key == "promo":
-        out["year_month"] = out["year_month"].map(lambda v: fmt_month_label(v, data_until=data_until, lang=lang))
-        out["is_promo_month"] = out["is_promo_month"].map(lambda v: t("common.yes") if bool(v) else t("common.no"))
-        for col in ("new_customers", "orders", "active_customers"):
-            out[col] = out[col].map(lambda v: fmt_number(v, 0))
-        out["orders_per_active"] = out["orders_per_active"].map(lambda v: fmt_number(v, 2))
-        out["fee_waived_idr"] = out["fee_waived_idr"].map(lambda v: fmt_idr(v, decimals=0))
-    else:
-        out["cohort_month"] = out["cohort_month"].map(lambda v: fmt_month_label(v, data_until=data_until, lang=lang))
-        out["activity_month"] = out["activity_month"].map(lambda v: fmt_month_label(v, data_until=data_until, lang=lang))
-        for col in ("months_since_signup", "active_customers", "cohort_size"):
-            out[col] = out[col].map(lambda v: fmt_number(v, 0))
-        out["retention_rate"] = out["retention_rate"].map(lambda v: fmt_pct(v, 2, is_ratio=True))
+    for col in ("cohort_month", "activity_month"):
+        out[col] = out[col].map(lambda v: fmt_month_label(v, data_until=data_until, lang=lang))
+    for col in ("months_since_signup", "active_customers", "cohort_size"):
+        out[col] = out[col].map(lambda v: fmt_number(v, 0))
+    out["retention_rate"] = out["retention_rate"].map(lambda v: fmt_pct(v, 2, is_ratio=True))
     return translate_columns(out)
 
 
@@ -197,7 +190,17 @@ def _render_fee_mode(session: AuthSession, palette: ThemePalette, min_d, max_d, 
         st.info(t("common.no_data", lang=lang))
     else:
         trend_x = to_plot_dates(trend_df["year_month"])
-        m_lbls = [fmt_month_label(v, data_until=data_until, lang=lang) for v in trend_df["year_month"]]
+        rp_full = lambda col: [fmt_idr(v, decimals=0, lang=lang) for v in col]  # noqa: E731
+        tip = build_tooltip(
+            [
+                ("tip.month", [fmt_month_label(v, data_until=data_until, lang=lang) for v in trend_df["year_month"]]),
+                ("tip.fee_actual", rp_full(trend_df["fee_actual_idr"])),
+                ("tip.fee_expected", rp_full(trend_df["fee_expected_idr"])),
+                ("tip.fee_diff", rp_full(trend_df["fee_actual_idr"].astype(float) - trend_df["fee_expected_idr"].astype(float))),
+                ("tip.fee_waived", rp_full(trend_df["fee_waived_idr"])),
+            ],
+            lang,
+        )
         fig1 = go.Figure()
         fig1.add_trace(
             go.Scatter(
@@ -207,8 +210,7 @@ def _render_fee_mode(session: AuthSession, palette: ThemePalette, min_d, max_d, 
                 mode="lines+markers",
                 line=dict(color=palette.chart_sequence[0], width=2.5),
                 marker=dict(symbol=MARKER_SYMBOLS[0], size=5),
-                customdata=list(zip(m_lbls, [fmt_idr(v, compact=True, lang=lang) for v in trend_df["fee_actual_idr"]])),
-                hovertemplate="%{customdata[0]}: %{customdata[1]}<extra>" + t("fee.series_actual", lang=lang) + "</extra>",
+                **tip,
             )
         )
         fig1.add_trace(
@@ -218,8 +220,7 @@ def _render_fee_mode(session: AuthSession, palette: ThemePalette, min_d, max_d, 
                 y=trend_df["fee_expected_idr"].astype(float),
                 mode="lines",
                 line=dict(color=palette.benchmark_color, width=2.2, dash="dash"),
-                customdata=list(zip(m_lbls, [fmt_idr(v, compact=True, lang=lang) for v in trend_df["fee_expected_idr"]])),
-                hovertemplate="%{customdata[0]}: %{customdata[1]}<extra>" + t("fee.series_expected", lang=lang) + "</extra>",
+                **tip,
             )
         )
         style_figure(
@@ -249,12 +250,9 @@ def _render_fee_mode(session: AuthSession, palette: ThemePalette, min_d, max_d, 
     csv_bytes: bytes | None = None
 
     with tab_detail:
-        search_q = st.text_input(
-            t("common.search", lang=lang),
-            placeholder=t("common.search_placeholder", lang=lang),
-            key="fee_search",
+        _, eff_search = render_detail_controls(
+            {"fee": ("fee.source_fee", "mart.fee_revenue")}, "fee_source", "fee_search", lang
         )
-        eff_search = search_q.strip()
         try:
             detail_df, disp = run_detail_search(
                 lambda q: fetch_fee_detail(session.conn, session.roles, start_date, end_date, search=q),
@@ -290,16 +288,11 @@ def _render_fee_mode(session: AuthSession, palette: ThemePalette, min_d, max_d, 
             date_window=(start_date, end_date),
             source_label=t("fee.source_fee", lang=lang),
             lang=lang,
+            table="mart.fee_revenue",
         )
 
     with tab_about:
-        render_about_data_card(
-            marts=["mart.fee_revenue"],
-            date_window=(min_d, max_d),
-            kpi_definitions=[(s.label, s.info_body) for s in kpi_specs],
-            access_note=t("about.access_standard", lang=lang),
-            lang=lang,
-        )
+        render_glossary_tab("fee_finance", purpose_tables("fee_finance", session.roles), (min_d, max_d), lang=lang)
 
 
 def _render_marketing_promo_mode(session: AuthSession, palette: ThemePalette, min_d, max_d, start_date, end_date, data_until=None) -> None:
@@ -372,31 +365,18 @@ def _render_marketing_promo_mode(session: AuthSession, palette: ThemePalette, mi
     tab_detail, tab_dl, tab_about = st.tabs(
         [t("tab.detail_table", lang=lang), t("tab.downloads", lang=lang), t("tab.about_data", lang=lang)]
     )
-    sources = {"promo": "fee.source_promo", "cohort": "fee.source_cohort"}
     detail_df = pd.DataFrame()
     csv_bytes: bytes | None = None
-    source_choice = "promo"
 
+    # Perbaikan 13 B3: promo_uplift sudah tampil utuh di badan halaman, jadi Tabel detail hanya churn_cohort
     with tab_detail:
-        d1, d2 = st.columns([1.6, 1.4])
-        with d1:
-            source_choice = st.selectbox(
-                t("common.table_source", lang=lang),
-                options=list(sources.keys()),
-                format_func=lambda k, _l=lang: t(sources[k], lang=_l),
-                key="fee_mkt_source",
-            )
-        with d2:
-            search_q = st.text_input(
-                t("common.search", lang=lang),
-                placeholder=t("common.search_placeholder", lang=lang),
-                key="fee_mkt_search",
-            )
+        _, search_q = render_detail_controls(
+            {"cohort": ("fee.source_cohort", "mart.churn_cohort")}, "fee_mkt_source", "fee_mkt_search", lang
+        )
         try:
-            mkt_fetch = fetch_promo_uplift if source_choice == "promo" else fetch_churn_cohort_detail
             detail_df, disp = run_detail_search(
-                lambda q: mkt_fetch(session.conn, session.roles, start_date, end_date, search=q),
-                lambda df: _format_marketing_df(df, source_choice, data_until=data_until),
+                lambda q: fetch_churn_cohort_detail(session.conn, session.roles, start_date, end_date, search=q),
+                lambda df: _format_cohort_df(df, data_until=data_until),
                 search_q,
             )
         except DataAccessError:
@@ -412,32 +392,39 @@ def _render_marketing_promo_mode(session: AuthSession, palette: ThemePalette, mi
                 total_db_rows=detail_total_rows(detail_df),
                 palette=palette,
                 table_key="fee_mkt_tbl",
-                filter_signature=(source_choice, start_date, end_date, search_q),
-                csv_filename=f"quantberg_marketing_{source_choice}.csv",
+                filter_signature=("cohort", start_date, end_date, search_q),
+                csv_filename="quantberg_marketing_cohort.csv",
                 csv_button_key="fee_mkt_csv",
                 lang=lang,
             )
 
     with tab_dl:
+        promo_raw = promo_df.sort_values("year_month", ascending=False) if not promo_df.empty else promo_df
+        render_downloads_tab_content(
+            csv_bytes=dataframe_csv_bytes(promo_raw, lang) if not promo_raw.empty else None,
+            row_count=len(promo_raw),
+            total_db_rows=len(promo_raw),
+            csv_filename="quantberg_marketing_promo.csv",
+            download_key="fee_mkt_csv_tab_promo",
+            date_window=(start_date, end_date),
+            source_label=t("fee.source_promo", lang=lang),
+            lang=lang,
+            table="mart.promo_uplift",
+        )
         render_downloads_tab_content(
             csv_bytes=csv_bytes,
             row_count=len(detail_df),
             total_db_rows=detail_total_rows(detail_df) if not detail_df.empty else 0,
-            csv_filename=f"quantberg_marketing_{source_choice}.csv",
+            csv_filename="quantberg_marketing_cohort.csv",
             download_key="fee_mkt_csv_tab",
             date_window=(start_date, end_date),
-            source_label=t(sources[source_choice], lang=lang),
+            source_label=t("fee.source_cohort", lang=lang),
             lang=lang,
+            table="mart.churn_cohort",
         )
 
     with tab_about:
-        render_about_data_card(
-            marts=["mart.promo_uplift", "mart.churn_cohort"],
-            date_window=(min_d, max_d),
-            kpi_definitions=[(s.label, s.info_body) for s in kpi_specs],
-            access_note=t("about.access_standard", lang=lang),
-            lang=lang,
-        )
+        render_glossary_tab("fee_marketing", purpose_tables("fee_marketing", session.roles), (min_d, max_d), lang=lang)
 
 
 def render(session: AuthSession, palette: ThemePalette) -> None:

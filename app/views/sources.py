@@ -1,7 +1,7 @@
-"""Halaman Sumber Data & Alur / Data Sources & Flow (Perbaikan 12 butir 6).
+"""Halaman Sumber Data & Model / Data Sources & Model (Perbaikan 12 butir 6, Perbaikan 13 butir D1).
 
-Untuk semua peran. Hanya membaca metadata aplikasi (qb/app/source_catalog.py) dan mart.app_freshness;
-tidak membaca data nasabah. Tanpa grafik Plotly; diagram memakai st.graphviz_chart.
+Untuk semua peran. Hanya membaca metadata aplikasi (source_catalog, table_catalog, model_meta) dan
+mart.app_freshness; tidak membaca data nasabah. Tanpa grafik Plotly; diagram memakai st.graphviz_chart.
 """
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ import streamlit as st
 
 from qb.app.auth import AuthSession
 from qb.app.data import fetch_app_freshness
-from qb.app.i18n import fmt_date, get_lang, t
+from qb.app.i18n import fmt_date, get_lang, role_label, t
+from qb.app.model_meta import EDW_DIMS, EDW_FACTS, build_galaxy_dot, build_oltp_dot
 from qb.app.source_catalog import (
     CASH_FLOW_STEPS,
     CATALOG_COLUMNS,
@@ -19,8 +20,15 @@ from qb.app.source_catalog import (
     build_architecture_dot,
     pick,
 )
+from qb.app.table_catalog import get_table_info, reader_roles, tables_in_schema
 from qb.app.theme import ThemePalette, render_chart_title
-from qb.app.ui import render_page_header, render_section_table
+from qb.app.ui import (
+    render_glossary_tab,
+    render_link_table,
+    render_page_header,
+    render_section_table,
+    render_table_links,
+)
 
 
 def _fmt_ts(value, lang: str) -> str:
@@ -43,9 +51,67 @@ def build_catalog_table(lang: str) -> pd.DataFrame:
     )
 
 
+def _render_oltp_section(colors: dict[str, str], lang: str) -> None:
+    render_chart_title(t("sources.oltp_title", lang=lang))
+    st.graphviz_chart(build_oltp_dot(**colors), width="content")
+    st.caption(t("sources.oltp_caption", lang=lang))
+    render_table_links([i.name for i in tables_in_schema("ops")], "oltp")
+
+
+def _render_edw_section(colors: dict[str, str], lang: str) -> None:
+    render_chart_title(t("sources.edw_title", lang=lang))
+    st.graphviz_chart(build_galaxy_dot(**colors, lang=lang), width="content")
+    st.caption(t("sources.edw_caption", lang=lang))
+
+    render_chart_title(t("sources.facts_title", lang=lang))
+    render_link_table(
+        [t(f"sources.col_{c}", lang=lang) for c in ("fact", "fact_type", "grain", "measures", "dims")],
+        [
+            (
+                (f"edw.{f.name}",),
+                f.kind,
+                pick(get_table_info(f"edw.{f.name}").grain, lang),
+                ", ".join(f.measures),
+                tuple(dict.fromkeys(f"edw.{d}" for _, d in f.fks)),
+            )
+            for f in EDW_FACTS
+        ],
+        [1.45, 1.2, 1.2, 1.45, 1.5],
+        "facts",
+    )
+    render_chart_title(t("sources.dims_title", lang=lang))
+    render_link_table(
+        [t(f"sources.col_{c}", lang=lang) for c in ("dim", "dim_grain", "scd")],
+        [((f"edw.{d.name}",), pick(get_table_info(f"edw.{d.name}").grain, lang), pick(d.change, lang)) for d in EDW_DIMS],
+        [1.1, 1.7, 2.0],
+        "dims",
+    )
+
+
+def _render_mart_catalog(lang: str) -> None:
+    render_chart_title(t("sources.marts_title", lang=lang))
+    st.caption(t("sources.marts_caption", lang=lang))
+    render_link_table(
+        [t(f"sources.col_{c}", lang=lang) for c in ("mart", "grain", "readers")],
+        [
+            ((i.name,), pick(i.grain, lang), ", ".join(role_label(r, lang=lang) for r in reader_roles(i.name)))
+            for i in tables_in_schema("mart")
+        ],
+        [1.5, 1.9, 1.4],
+        "marts",
+    )
+
+
 def render(session: AuthSession, palette: ThemePalette) -> None:
     lang = get_lang()
     fresh = fetch_app_freshness(session.conn) if getattr(session, "conn", None) is not None else None
+    colors = dict(
+        fg=palette.text_primary,
+        muted=palette.text_muted,
+        border=palette.border_color,
+        accent=palette.accent_primary,
+        bg_node=palette.bg_card,
+    )
 
     render_page_header(
         "sources",
@@ -56,7 +122,7 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         purpose_key="sources",
     )
 
-    # 4. Kesegaran (ditaruh di atas agar langsung terbaca)
+    # 1. Kesegaran data
     render_chart_title(t("sources.fresh_title", lang=lang))
     if fresh:
         st.info(
@@ -66,24 +132,15 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
     else:
         st.info(t("sources.fresh_unavailable", lang=lang))
 
-    # 1. Diagram arsitektur + satu kalimat per lapisan
+    # 2. Diagram arsitektur + satu kalimat per lapisan
     render_chart_title(t("sources.arch_title", lang=lang))
-    st.graphviz_chart(
-        build_architecture_dot(
-            fg=palette.text_primary,
-            muted=palette.text_muted,
-            border=palette.border_color,
-            accent=palette.accent_primary,
-            bg_node=palette.bg_card,
-            lang=lang,
-        ),
-        width="content",  # 12b F-06: ukuran alami, mengecil hanya bila lebih lebar dari wadah
-    )
+    # 12b F-06: ukuran alami, mengecil hanya bila lebih lebar dari wadah
+    st.graphviz_chart(build_architecture_dot(**colors, lang=lang), width="content")
     st.caption(t("sources.arch_caption", lang=lang))
     render_chart_title(t("sources.layers_title", lang=lang))
     st.markdown("\n".join(f"- **{name}**: {pick(text, lang)}" for name, text in LAYERS))
 
-    # 2. Katalog sumber data
+    # 3. Katalog sumber data
     render_section_table(
         t("sources.catalog_title", lang=lang),
         build_catalog_table(lang),
@@ -94,8 +151,16 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         wrap=True,
     )
 
-    # 3. Contoh alur satu mutasi kas (teks bertahap)
-    render_chart_title(t("sources.flow_title", lang=lang))
-    st.markdown("\n".join(f"{i}. **`{name}`**: {pick(text, lang)}" for i, (name, text) in enumerate(CASH_FLOW_STEPS, 1)))
-    st.caption(t("sources.flow_caption", lang=lang))
-    st.caption(t("sources.access_note", lang=lang))
+    # 4-6. Desain OLTP, model dimensional, katalog mart
+    _render_oltp_section(colors, lang)
+    _render_edw_section(colors, lang)
+    _render_mart_catalog(lang)
+
+    with st.expander(t("glossary.title", lang=lang), expanded=False):
+        render_glossary_tab("sources", (), None, lang=lang)
+
+    # 7. Contoh alur satu mutasi kas, tertutup di bagian paling bawah
+    with st.expander(t("sources.flow_title", lang=lang), expanded=False):
+        st.markdown("\n".join(f"{i}. **`{name}`**: {pick(text, lang)}" for i, (name, text) in enumerate(CASH_FLOW_STEPS, 1)))
+        render_table_links([name for name, _ in CASH_FLOW_STEPS] + ["edw.dim_cash_profile", "int.accounts"], "flow")
+        st.caption(t("sources.flow_caption", lang=lang))

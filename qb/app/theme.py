@@ -1233,7 +1233,8 @@ table.qb-table thead th {{
     text-align: left;
     padding: 0.58rem 0.78rem;
     border-bottom: 2px solid {tbl.border};
-    white-space: nowrap;
+    white-space: normal;
+    vertical-align: bottom;
 }}
 
 table.qb-table tbody td {{
@@ -1256,7 +1257,59 @@ table.qb-table th.qb-num,
 table.qb-table td.qb-num {{
     text-align: right;
     font-variant-numeric: tabular-nums;
+}}
+table.qb-table td.qb-num {{
     white-space: nowrap;
+}}
+
+/* Perbaikan 13 B5: judul kolom membungkus. Bila tabel tetap lebih lebar dari wadah, teks petunjuk dan
+   bayangan di tepi kanan tampil; bayangan hilang setelah digeser sampai kolom terakhir. Browser tanpa
+   scroll-state container query selalu menampilkan keduanya pada tabel berkolom banyak. */
+.qb-table-wrap[data-wide] {{
+    container-type: scroll-state;
+}}
+.qb-table-inner {{
+    width: min-content;
+    min-width: 100%;
+}}
+.qb-scroll-hint {{
+    position: sticky;
+    left: 0;
+    width: fit-content;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.3rem 0.78rem;
+    white-space: nowrap;
+    color: {palette.text_muted} !important;
+}}
+.qb-scroll-shade {{
+    position: sticky;
+    top: 0;
+    right: 0;
+    width: 28px;
+    height: 0;
+    margin-left: auto;
+    z-index: 4;
+    pointer-events: none;
+}}
+.qb-scroll-shade > div {{
+    background: linear-gradient(to right, transparent, {palette.text_muted}80);
+}}
+@supports (container-type: scroll-state) {{
+    .qb-scroll-hint,
+    .qb-scroll-shade {{
+        display: none;
+    }}
+    @container scroll-state(scrollable: x) {{
+        .qb-scroll-hint {{
+            display: block;
+        }}
+    }}
+    @container scroll-state(scrollable: right) {{
+        .qb-scroll-shade {{
+            display: block;
+        }}
+    }}
 }}
 
 table.qb-table th.qb-date,
@@ -1735,26 +1788,126 @@ div[role="dialog"][aria-modal="true"] {{
     margin: -0.35rem 0 0.55rem 0;
 }}
 
-/* Perbaikan 12 butir 4: kotak penjelasan halaman (Untuk / Keputusan / Sumber data) */
-.qb-purpose-box {{
+/* Kotak konteks halaman (Perbaikan 12 butir 4, Perbaikan 13 A1): Untuk dan Sumber data */
+.st-key-qb_purpose_box {{
     background-color: {palette.bg_card};
     border: 1px solid {palette.border_color};
     border-left: 3px solid {palette.accent_primary};
     border-radius: 8px;
     padding: 0.55rem 0.85rem;
-    margin: 0.1rem 0 0.75rem 0;
+    margin: 0.1rem 0 0.5rem 0;
+    gap: 0.1rem !important;
+}}
+/* Margin bawah -1rem bawaan Streamlit hanya cocok untuk isi <p>; isi <div> akan tertimpa baris di bawahnya */
+[data-testid="stMarkdownContainer"]:has(> .qb-purpose-box),
+[data-testid="stMarkdownContainer"]:has(> .qb-link-head),
+[data-testid="stMarkdownContainer"]:has(> .qb-link-cell) {{
+    margin-bottom: 0 !important;
+}}
+.qb-purpose-box {{
     font-size: 0.86rem;
     line-height: 1.5;
 }}
-.qb-purpose-box div {{
-    color: {palette.text_primary} !important;
-}}
+.qb-purpose-box div,
 .qb-purpose-box strong {{
     color: {palette.text_primary} !important;
-    font-weight: 700;
 }}
-.qb-purpose-box code {{
-    font-size: 0.8rem;
+
+/* Perbaikan 13 A2: tombol bergaya tautan untuk nama tabel */
+[class*="st-key-qb_tbllinks_"] {{
+    gap: 0.1rem 0.7rem !important;
+    flex-wrap: wrap !important;
+}}
+.qb-links-label {{
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: {palette.text_primary} !important;
+}}
+.qb-links-note {{
+    font-size: 0.84rem;
+    color: {palette.text_muted} !important;
+}}
+[class*="st-key-tblinfo_"] button {{
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    min-height: 1.5rem !important;
+}}
+[data-testid="stDialog"] [role="dialog"] [class*="st-key-tblinfo_"] button [data-testid="stMarkdownContainer"] p,
+[class*="st-key-tblinfo_"] button * {{
+    color: {palette.accent_primary} !important;
+    font-size: 0.84rem !important;
+    font-weight: 600 !important;
+}}
+[class*="st-key-tblinfo_"] button p {{
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+    text-align: left;
+}}
+[class*="st-key-tblinfo_"] button:hover p {{
+    text-decoration-thickness: 2px;
+}}
+[class*="st-key-tblinfo_"] button:focus-visible {{
+    outline: 2px solid {palette.accent_primary} !important;
+    outline-offset: 2px;
+    border-radius: 4px;
+}}
+[class*="st-key-qb_srcinfo_"] {{
+    padding-top: 2.1rem;
+}}
+[class*="st-key-qb_srcinfo_"] button * {{
+    font-size: 1.25rem !important;
+}}
+/* Nama tabel dan task bergaya kode mengikuti tema (bawaan Streamlit putih di Dark) */
+[data-testid="stMarkdownContainer"] code {{
+    background-color: {palette.bg_page} !important;
+    color: {palette.text_primary} !important;
+    border: 1px solid {palette.border_color};
+}}
+.qb-table-info p {{
+    margin: 0 0 0.35rem 0;
+}}
+.qb-table-info h4 code {{
+    font-size: 1.05rem;
+}}
+
+/* Perbaikan 13 D: tabel dengan tombol di dalam sel */
+[class*="st-key-qb_linkrow_"] {{
+    border-bottom: 1px solid {palette.border_color};
+    padding: 0.3rem 0.2rem;
+}}
+[class*="st-key-qb_linkrow_"] [data-testid="stColumn"] [data-testid="stVerticalBlock"] {{
+    gap: 0 !important;
+}}
+[class*="st-key-qb_linkrow_"] p,
+[class*="st-key-qb_linkrow_"] .qb-link-cell {{
+    font-size: 0.84rem;
+    line-height: 1.4;
+    margin: 0;
+}}
+.qb-link-head {{
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: {palette.table.header_text} !important;
+}}
+.qb-link-cell {{
+    color: {palette.text_primary} !important;
+    overflow-wrap: break-word;
+}}
+/* Nama tabel di kolom sempit membungkus, tidak dipotong elipsis */
+[class*="st-key-qb_linkrow_"] button,
+[class*="st-key-qb_linkrow_"] button * {{
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    height: auto !important;
+    overflow-wrap: anywhere;
+    text-align: left;
+}}
+.qb-link-cell-num {{
+    font-variant-numeric: tabular-nums;
 }}
 
 /* Perbaikan 12 butir 4: baris target KPI (asumsi) di kartu */
@@ -1795,6 +1948,35 @@ div[role="dialog"][aria-modal="true"] {{
     font-family: {TYPOGRAPHY.display_family};
     margin: 0 0 0.45rem 0;
     color: {palette.accent_primary} !important;
+}}
+
+/* Perbaikan 13 C: glosarium halaman */
+.qb-about-card h5 {{
+    font-family: {TYPOGRAPHY.display_family};
+    font-size: 0.98rem;
+    margin: 0.9rem 0 0.25rem 0;
+    padding: 0;
+    color: {palette.text_primary} !important;
+}}
+.qb-glossary {{
+    margin: 0;
+}}
+.qb-glossary > div {{
+    display: grid;
+    grid-template-columns: minmax(9rem, 15rem) 1fr;
+    gap: 0.2rem 1rem;
+    padding: 0.32rem 0;
+    border-top: 1px solid {palette.border_color};
+}}
+.qb-glossary dt,
+.qb-glossary dd {{
+    margin: 0;
+    font-size: 0.87rem;
+    line-height: 1.45;
+    color: {palette.text_primary} !important;
+}}
+.qb-glossary dt {{
+    font-weight: 700;
 }}
 
 /* A5: Info halaman tabel */
@@ -2130,6 +2312,9 @@ def _cell_html(value: Any, wrap: bool) -> str:
     return _WRAP_BREAK_RE.sub(r"\1<wbr>", text) if wrap else text
 
 
+WIDE_TABLE_MIN_COLS = 7  # Perbaikan 13 B5: mulai jumlah kolom ini tabel bisa lebih lebar dari layar
+
+
 def build_themed_table_html(
     df: pd.DataFrame, palette: ThemePalette, max_height: int = 440, wrap: bool = False
 ) -> str:
@@ -2159,13 +2344,26 @@ def build_themed_table_html(
             for v, cls in zip(row, col_classes)
         )
         body_rows.append(f"<tr>{tds}</tr>")
-    return (
-        f'<div class="qb-table-wrap" data-qb-theme="{html.escape(palette.key)}" '
-        f'style="max-height:{int(max_height)}px;">'
+    table_html = (
         f'<table class="qb-table{" qb-table--wrap" if wrap else ""}">'
         f"<thead><tr>{head_cells}</tr></thead>"
         f"<tbody>{''.join(body_rows)}</tbody>"
-        f"</table></div>"
+        f"</table>"
+    )
+    wide_attr = ""
+    if not wrap and len(cols) >= WIDE_TABLE_MIN_COLS:
+        from qb.app.i18n import t
+
+        wide_attr = "data-wide "
+        # Batas bawah tinggi tabel (judul + baris), supaya bayangan tidak menambah area gulir
+        shade_h = min(int(max_height), 36 + 30 * len(df))
+        table_html = (
+            f'<div class="qb-table-inner"><div class="qb-scroll-hint">{html.escape(t("table.scroll_hint"))} →</div>'
+            f'<div class="qb-scroll-shade"><div style="height:{shade_h}px;"></div></div>{table_html}</div>'
+        )
+    return (
+        f'<div class="qb-table-wrap" {wide_attr}data-qb-theme="{html.escape(palette.key)}" '
+        f'style="max-height:{int(max_height)}px;">{table_html}</div>'
     )
 
 

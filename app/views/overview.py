@@ -12,7 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from qb.app.auth import AuthSession
-from qb.app.charts import apply_compact_numeric_axis, apply_monthly_axis_labels
+from qb.app.charts import apply_compact_numeric_axis, build_tooltip
 from qb.app.data import (
     DataAccessError,
     detail_total_rows,
@@ -20,7 +20,6 @@ from qb.app.data import (
     fetch_brokerage_detail,
     fetch_brokerage_monthly_agg,
     fetch_brokerage_status_by_channel,
-    fetch_executive_monthly,
     fetch_executive_monthly_series,
     get_date_bounds_for_overview,
 )
@@ -38,10 +37,9 @@ from qb.app.i18n import (
     translate_columns,
     value_label,
 )
-from qb.app.pages_registry import can_access_mart
+from qb.app.pages_registry import can_access_mart, purpose_tables
 from qb.app.theme import (
     PLOTLY_CONFIG,
-    MARKER_SYMBOLS,
     ThemePalette,
     render_chart_title,
     style_figure,
@@ -49,8 +47,10 @@ from qb.app.theme import (
 from qb.app.ui import (
     KpiSpec,
     compute_period_delta,
-    render_about_data_card,
+    dataframe_csv_bytes,
+    render_detail_controls,
     render_downloads_tab_content,
+    render_glossary_tab,
     render_kpi_row,
     render_loading_skeleton,
     render_page_header,
@@ -80,21 +80,6 @@ def unknown_channel_note(df: pd.DataFrame, value_col: str) -> str | None:
     )
 
 
-def _format_exec_df(df: pd.DataFrame, data_until=None) -> pd.DataFrame:
-    if df.empty:
-        return translate_columns(df)
-    lang = get_lang()
-    out = df.sort_values("month_end_date_key", ascending=False).copy()
-    out["month_end_date_key"] = out["month_end_date_key"].map(lambda v: fmt_month_label(v, data_until=data_until, lang=lang))
-    for col in ("aum_idr", "net_cash_flow_idr", "fee_revenue_idr"):
-        out[col] = out[col].map(lambda v: fmt_idr(v, decimals=0))
-    out["aum_usd"] = out["aum_usd"].map(lambda v: fmt_usd(v, decimals=2))
-    out["usd_idr"] = out["usd_idr"].map(lambda v: fmt_number(v, 2))
-    for col in ("investors", "active_customers", "registered_customers"):
-        out[col] = out[col].map(lambda v: fmt_number(v, 0))
-    return translate_columns(out)
-
-
 def _format_brok_df(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return translate_columns(df)
@@ -112,78 +97,19 @@ def _format_brok_df(df: pd.DataFrame) -> pd.DataFrame:
     return translate_columns(out)
 
 
-def _render_exec_chart(exec_df: pd.DataFrame, palette: ThemePalette, lang: str, data_until) -> None:
-    """Satu-satunya grafik varian eksekutif: AUM (garis, sumbu kiri) dan pendapatan fee (batang, sumbu kanan)."""
-    render_chart_title(t("overview.chart_exec_trend", lang=lang))
-    if exec_df.empty:
-        st.info(t("common.no_data", lang=lang))
-        return
-    asc_exec = exec_df.sort_values("month_end_date_key", ascending=True)
-    dt_x = to_plot_dates(asc_exec["month_end_date_key"])
-    m_lbls = [fmt_month_label(v, data_until=data_until, lang=lang) for v in asc_exec["month_end_date_key"]]
-    aum_lbls = [fmt_idr(v, compact=True, lang=lang) for v in asc_exec["aum_idr"]]
-    fee_lbls = [fmt_idr(v, compact=True, lang=lang) for v in asc_exec["fee_revenue_idr"]]
-    fig = go.Figure()
-    fig.add_trace(
-        go.Bar(
-            name=t("overview.series_fee", lang=lang),
-            x=dt_x,
-            y=asc_exec["fee_revenue_idr"].astype(float),
-            marker_color=palette.chart_sequence[1],
-            opacity=0.85,
-            yaxis="y2",
-            customdata=list(zip(m_lbls, fee_lbls)),
-            hovertemplate="%{customdata[0]}: %{customdata[1]}<extra>" + t("overview.series_fee", lang=lang) + "</extra>",
-        )
-    )
-    fig.add_trace(
-        go.Scatter(
-            name=t("overview.series_aum", lang=lang),
-            x=dt_x,
-            y=asc_exec["aum_idr"].astype(float),
-            mode="lines+markers",
-            line=dict(color=palette.chart_sequence[0], width=2.5),
-            marker=dict(symbol=MARKER_SYMBOLS[0], size=5),
-            customdata=list(zip(m_lbls, aum_lbls)),
-            hovertemplate="%{customdata[0]}: %{customdata[1]}<extra>" + t("overview.series_aum", lang=lang) + "</extra>",
-        )
-    )
-    fig.update_layout(
-        yaxis2=dict(
-            overlaying="y",
-            side="right",
-            showgrid=False,
-            rangemode="tozero",
-            automargin=True,
-            title=dict(text=t("overview.axis_fee_idr", lang=lang), font=dict(color=palette.text_muted), standoff=12),
-            tickfont=dict(color=palette.text_primary),
-        )
-    )
-    style_figure(
-        fig,
-        palette,
-        xaxis_title=t("col.month_end_date_key", lang=lang),
-        yaxis_title=t("overview.axis_aum_idr", lang=lang),
-        xaxis_type="date",
-        legend_position="top",
-        right_margin=DUAL_AXIS_RIGHT_MARGIN,
-    )
-    apply_compact_numeric_axis(fig, asc_exec["aum_idr"].astype(float).tolist(), axis="y", lang=lang, include_zero=True)
-    apply_compact_numeric_axis(fig, asc_exec["fee_revenue_idr"].astype(float).tolist(), axis="y2", lang=lang, include_zero=True)
-    apply_monthly_axis_labels(fig, asc_exec["month_end_date_key"], data_until=data_until, lang=lang, max_ticks=6, palette=palette)
-    st.plotly_chart(fig, width="stretch", theme=None, config=PLOTLY_CONFIG, key="ov_chart_main")
-
-
 def _render_exec_monthly_table(
     exec_df: pd.DataFrame, brok_m_df: pd.DataFrame, palette: ThemePalette, lang: str, data_until
 ) -> None:
-    """Pengganti grafik nasabah dan grafik brokerage: tabel ringkas bulanan (terbaru di atas)."""
+    """Satu-satunya tampilan executive_monthly di halaman ini (Perbaikan 13 B2, B3), terbaru di atas."""
     if exec_df.empty:
         render_section_table(t("overview.table_monthly", lang=lang), pd.DataFrame(), palette, lang=lang)
         return
     df = exec_df.copy()
     df["year_month"] = df["month_end_date_key"].astype(str).str.slice(0, 4) + "-" + df["month_end_date_key"].astype(str).str.slice(4, 6)
-    cols = ["year_month", "aum_idr", "fee_revenue_idr", "net_cash_flow_idr", "investors", "active_customers"]
+    cols = [
+        "year_month", "aum_idr", "aum_usd", "usd_idr", "fee_revenue_idr", "net_cash_flow_idr",
+        "investors", "active_customers", "registered_customers",
+    ]
     out = df[cols]
     if not brok_m_df.empty:
         out = out.merge(brok_m_df[["year_month", "orders", "filled_value_idr"]], on="year_month", how="left")
@@ -193,7 +119,9 @@ def _render_exec_monthly_table(
     for col in ("aum_idr", "fee_revenue_idr", "net_cash_flow_idr", "filled_value_idr"):
         if col in disp.columns:
             disp[col] = disp[col].map(lambda v: fmt_idr(v, compact=True, lang=lang))
-    for col in ("investors", "active_customers", "orders"):
+    disp["aum_usd"] = disp["aum_usd"].map(lambda v: fmt_usd(v, compact=True, lang=lang))
+    disp["usd_idr"] = disp["usd_idr"].map(lambda v: fmt_number(v, 2, lang=lang))
+    for col in ("investors", "active_customers", "registered_customers", "orders"):
         if col in disp.columns:
             disp[col] = disp[col].map(lambda v: fmt_number(v, 0, lang=lang))
     render_section_table(t("overview.table_monthly", lang=lang), translate_columns(disp, lang=lang), palette, lang=lang)
@@ -207,9 +135,17 @@ def _render_ops_daily_chart(daily_df: pd.DataFrame, palette: ThemePalette, lang:
         return
     d = daily_df.sort_values("full_date")
     dx = to_plot_dates(d["full_date"])
-    d_lbls = [fmt_date(v, lang=lang) for v in d["full_date"]]
-    val_lbls = [fmt_idr(v, compact=True, lang=lang) for v in d["filled_value_idr"]]
-    ord_lbls = [fmt_number(v, 0, lang=lang) for v in d["orders"]]
+    rejected_share = d["rejected_orders"].astype(float) / d["orders"].astype(float).replace(0, float("nan"))
+    tip = build_tooltip(
+        [
+            ("tip.date", [fmt_date(v, lang=lang) for v in d["full_date"]]),
+            ("tip.orders", [fmt_number(v, 0, lang=lang) for v in d["orders"]]),
+            ("tip.filled_orders", [fmt_number(v, 0, lang=lang) for v in d["filled_orders"]]),
+            ("tip.filled_value", [fmt_idr(v, decimals=0, lang=lang) for v in d["filled_value_idr"]]),
+            ("tip.rejected_share", [fmt_pct(v, 2, lang=lang) for v in rejected_share]),
+        ],
+        lang,
+    )
     fig = go.Figure()
     fig.add_trace(
         go.Bar(
@@ -218,8 +154,7 @@ def _render_ops_daily_chart(daily_df: pd.DataFrame, palette: ThemePalette, lang:
             y=d["filled_value_idr"].astype(float),
             marker_color=palette.chart_sequence[0],
             opacity=0.85,
-            customdata=list(zip(d_lbls, val_lbls)),
-            hovertemplate="%{customdata[0]}: %{customdata[1]}<extra>" + t("overview.series_filled_val", lang=lang) + "</extra>",
+            **tip,
         )
     )
     fig.add_trace(
@@ -230,8 +165,7 @@ def _render_ops_daily_chart(daily_df: pd.DataFrame, palette: ThemePalette, lang:
             mode="lines",
             line=dict(color=palette.chart_sequence[1], width=2.0),
             yaxis="y2",
-            customdata=list(zip(d_lbls, ord_lbls)),
-            hovertemplate="%{customdata[0]}: %{customdata[1]}<extra>" + t("overview.axis_orders", lang=lang) + "</extra>",
+            **tip,
         )
     )
     fig.update_layout(
@@ -350,7 +284,6 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
     skel_kpi.empty()
     skel_chart.empty()
 
-    kpi_defs_for_about: list[tuple[str, str]] = []
     if has_exec:
         ordered_exec = exec_df.sort_values("month_end_date_key", ascending=True) if not exec_df.empty else pd.DataFrame()
         if ordered_exec.empty:
@@ -427,7 +360,6 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
                     info_source="mart.executive_monthly",
                 ),
             ]
-        kpi_defs_for_about = [(s.label, s.info_body) for s in kpi_specs]
     else:
         if brok_m_df.empty:
             kpi_specs = [
@@ -517,109 +449,85 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
                     info_source="mart.brokerage_daily",
                 ),
             ]
-        kpi_defs_for_about = [(s.label, s.info_body) for s in kpi_specs]
 
     render_kpi_row(kpi_specs, palette, lang=lang)
 
-    # Perbaikan 12 butir 3: tepat satu grafik per varian; informasi grafik pendamping pindah ke tabel ringkas
+    # Perbaikan 13 B2: varian eksekutif tanpa grafik; varian operasional tetap satu grafik
     if has_exec:
-        _render_exec_chart(exec_df, palette, lang, data_until)
         _render_exec_monthly_table(exec_df, brok_m_df if has_brok else pd.DataFrame(), palette, lang, data_until)
     else:
         _render_ops_daily_chart(brok_d_df, palette, lang)
         _render_ops_status_table(brok_ch_df, palette, lang)
 
-    # B5: Detail tab [Tabel detail] [Unduhan] [Tentang data]
-    tab_detail, tab_dl, tab_about = st.tabs(
-        [t("tab.detail_table", lang=lang), t("tab.downloads", lang=lang), t("tab.about_data", lang=lang)]
-    )
-
-    sources = {}
-    if has_exec:
-        sources["exec"] = "overview.source_exec"
-    if has_brok:
-        sources["brok"] = "overview.source_brok"
+    # Perbaikan 13 B3: executive_monthly sudah tampil di badan halaman, jadi tab Tabel detail hanya untuk
+    # brokerage_daily. Peran tanpa brokerage_daily (Keuangan) tidak punya tab itu. CSV keduanya ada di Unduhan.
+    tab_keys = (["tab.detail_table"] if has_brok else []) + ["tab.downloads", "tab.about_data"]
+    tabs = dict(zip(tab_keys, st.tabs([t(k, lang=lang) for k in tab_keys])))
 
     detail_df = pd.DataFrame()
     csv_bytes: bytes | None = None
-    source_choice = next(iter(sources.keys()))
-    detail_start, detail_end = start_date, end_date
-
-    with tab_detail:
-        if len(sources) > 1:
-            d1, d2 = st.columns([1.6, 1.4])
-            with d1:
-                source_choice = st.selectbox(
-                    t("common.table_source", lang=lang),
-                    options=list(sources.keys()),
-                    format_func=lambda k, _l=lang: t(sources[k], lang=_l),
-                    key="ov_source",
-                )
-            with d2:
-                search_q = st.text_input(
-                    t("common.search", lang=lang),
-                    placeholder=t("common.search_placeholder", lang=lang),
-                    key="ov_search",
-                )
-        else:
-            source_choice = next(iter(sources.keys()))
-            search_q = st.text_input(
-                t("common.search", lang=lang),
-                placeholder=t("common.search_placeholder", lang=lang),
-                key="ov_search",
+    if has_brok:
+        with tabs["tab.detail_table"]:
+            _, search_q = render_detail_controls(
+                {"brok": ("overview.source_brok", "mart.brokerage_daily")}, "ov_source", "ov_search", lang
             )
-
-        effective_search = search_q.strip()
-        try:
-            if source_choice == "exec":
+            try:
                 detail_df, disp = run_detail_search(
-                    lambda q: fetch_executive_monthly(session.conn, session.roles, detail_start, detail_end, search=q),
-                    lambda df: _format_exec_df(df, data_until=data_until),
-                    effective_search,
-                )
-            else:
-                detail_df, disp = run_detail_search(
-                    lambda q: fetch_brokerage_detail(session.conn, session.roles, detail_start, detail_end, search=q),
+                    lambda q: fetch_brokerage_detail(session.conn, session.roles, start_date, end_date, search=q),
                     _format_brok_df,
-                    effective_search,
+                    search_q,
                 )
-        except DataAccessError:
-            st.error(t("common.db_error", lang=lang))
-            return
+            except DataAccessError:
+                st.error(t("common.db_error", lang=lang))
+                return
 
-        if detail_df.empty:
-            st.info(t("common.no_data", lang=lang))
-        else:
-            csv_bytes = render_paginated_table_with_csv(
-                display_df=disp,
-                raw_df=detail_df,
-                total_db_rows=detail_total_rows(detail_df),
-                palette=palette,
-                table_key="ov_tbl",
-                filter_signature=(source_choice, detail_start, detail_end, effective_search),
-                csv_filename=f"quantberg_overview_{source_choice}.csv",
-                csv_button_key="ov_csv",
+            if detail_df.empty:
+                st.info(t("common.no_data", lang=lang))
+            else:
+                csv_bytes = render_paginated_table_with_csv(
+                    display_df=disp,
+                    raw_df=detail_df,
+                    total_db_rows=detail_total_rows(detail_df),
+                    palette=palette,
+                    table_key="ov_tbl",
+                    filter_signature=("brok", start_date, end_date, search_q),
+                    csv_filename="quantberg_overview_brok.csv",
+                    csv_button_key="ov_csv",
+                    lang=lang,
+                )
+
+    with tabs["tab.downloads"]:
+        if has_exec:
+            exec_raw = exec_df.sort_values("month_end_date_key", ascending=False) if not exec_df.empty else exec_df
+            render_downloads_tab_content(
+                csv_bytes=dataframe_csv_bytes(exec_raw, lang) if not exec_raw.empty else None,
+                row_count=len(exec_raw),
+                total_db_rows=len(exec_raw),
+                csv_filename="quantberg_overview_exec.csv",
+                download_key="ov_csv_tab_exec",
+                date_window=(start_date, end_date),
+                source_label=t("overview.source_exec", lang=lang),
                 lang=lang,
+                table="mart.executive_monthly",
+            )
+        if has_brok:
+            render_downloads_tab_content(
+                csv_bytes=csv_bytes,
+                row_count=len(detail_df),
+                total_db_rows=detail_total_rows(detail_df) if not detail_df.empty else 0,
+                csv_filename="quantberg_overview_brok.csv",
+                download_key="ov_csv_tab",
+                date_window=(start_date, end_date),
+                source_label=t("overview.source_brok", lang=lang),
+                lang=lang,
+                table="mart.brokerage_daily",
             )
 
-    with tab_dl:
-        render_downloads_tab_content(
-            csv_bytes=csv_bytes,
-            row_count=len(detail_df),
-            total_db_rows=detail_total_rows(detail_df) if not detail_df.empty else 0,
-            csv_filename=f"quantberg_overview_{source_choice}.csv",
-            download_key="ov_csv_tab",
-            date_window=(start_date, end_date),
-            source_label=t(sources[source_choice], lang=lang),
-            lang=lang,
-        )
-
-    with tab_about:
-        marts_used = [m for m, ok in [("mart.executive_monthly", has_exec), ("mart.brokerage_daily", has_brok)] if ok]
-        render_about_data_card(
-            marts=marts_used,
-            date_window=(min_d, max_d),
-            kpi_definitions=kpi_defs_for_about,
-            access_note=t("about.access_standard", lang=lang),
+    with tabs["tab.about_data"]:
+        variant = ("overview_exec" if has_brok else "overview_finance") if has_exec else "overview_ops"
+        render_glossary_tab(
+            variant,
+            purpose_tables("overview_exec" if has_exec else "overview_ops", session.roles),
+            (min_d, max_d),
             lang=lang,
         )

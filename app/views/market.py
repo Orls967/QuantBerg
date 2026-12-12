@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from qb.app.auth import AuthSession
-from qb.app.charts import apply_compact_numeric_axis, apply_yearly_date_ticks
+from qb.app.charts import apply_compact_numeric_axis, apply_yearly_date_ticks, build_tooltip
 from qb.app.data import (
     DataAccessError,
     detail_total_rows,
@@ -35,14 +35,15 @@ from qb.app.i18n import (
     translate_columns,
     value_label,
 )
-from qb.app.pages_registry import can_access_mart
+from qb.app.pages_registry import can_access_mart, purpose_tables
 from qb.app.theme import PLOTLY_CONFIG, ThemePalette, render_chart_title, style_figure
 from qb.app.ui import (
     KpiSpec,
     SeriesDelta,
     compute_period_delta,
-    render_about_data_card,
+    render_detail_controls,
     render_downloads_tab_content,
+    render_glossary_tab,
     render_kpi_row,
     render_loading_skeleton,
     render_page_header,
@@ -268,6 +269,19 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         st.info(t("common.no_data", lang=lang))
     else:
         ihsg_valid["dt_x"] = to_plot_dates(ihsg_valid["full_date"])
+
+        def tip(df: pd.DataFrame) -> dict:
+            return build_tooltip(
+                [
+                    ("tip.date", [fmt_date(v, lang=lang) for v in df["full_date"]]),
+                    ("tip.ihsg_close", [fmt_number(v, 2, lang=lang) for v in df["ihsg_close"]]),
+                    ("tip.ihsg_change", [fmt_pct(v, 2, is_ratio=True, lang=lang) for v in df["ihsg_return"]]),
+                    ("tip.sell_orders", [fmt_number(v, 0, lang=lang) for v in df["sell_orders"]]),
+                ],
+                lang,
+                flag=("tip.panic_day", df["is_panic_day"].astype(bool).tolist()),
+            )
+
         fig1 = go.Figure()
         fig1.add_trace(
             go.Scatter(
@@ -277,11 +291,9 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
                 mode="lines",
                 connectgaps=True,
                 line=dict(color=palette.benchmark_color, width=2.2),
-                customdata=[fmt_number(v, 2, lang=lang) for v in ihsg_valid["ihsg_close"]],
-                hovertemplate="%{x|%d %b %Y}: %{customdata}<extra>" + t("market.series_ihsg_close", lang=lang) + "</extra>",
+                **tip(ihsg_valid),
             )
         )
-        sell_lbls = [fmt_number(v, 0, lang=lang) for v in ihsg_valid["sell_orders"]]
         fig1.add_trace(
             go.Bar(
                 name=t("market.series_sell_orders", lang=lang),
@@ -290,8 +302,7 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
                 yaxis="y2",
                 marker_color=palette.chart_sequence[0],
                 opacity=0.45,
-                customdata=sell_lbls,
-                hovertemplate="%{x|%d %b %Y}: %{customdata}<extra>" + t("market.series_sell_orders", lang=lang) + "</extra>",
+                **tip(ihsg_valid),
             )
         )
         panic_pts = ihsg_valid[ihsg_valid["is_panic_day"].astype(bool)]
@@ -303,8 +314,7 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
                     y=panic_pts["ihsg_close"].astype(float),
                     mode="markers",
                     marker=dict(color=palette.chart_sequence[1], size=9, symbol="diamond"),
-                    customdata=[fmt_number(v, 2, lang=lang) for v in panic_pts["ihsg_close"]],
-                    hovertemplate="%{x|%d %b %Y}: %{customdata}<extra>" + t("market.series_panic_day", lang=lang) + "</extra>",
+                    **tip(panic_pts),
                 )
             )
         style_figure(
@@ -340,36 +350,15 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
     tab_detail, tab_dl, tab_about = st.tabs(
         [t("tab.detail_table", lang=lang), t("tab.downloads", lang=lang), t("tab.about_data", lang=lang)]
     )
-    sources = {"market": "market.source_market_daily"}
+    sources = {"market": ("market.source_market_daily", "mart.market_daily")}
     if has_cube:
-        sources["cube"] = "market.source_trade_cube"
+        sources["cube"] = ("market.source_trade_cube", "mart.trade_cube_daily")
 
     detail_df = pd.DataFrame()
     csv_bytes: bytes | None = None
     source_choice = "market"
     with tab_detail:
-        if has_cube:
-            d1, d2 = st.columns([1.6, 1.4])
-            with d1:
-                source_choice = st.selectbox(
-                    t("common.table_source", lang=lang),
-                    options=list(sources.keys()),
-                    format_func=lambda k, _l=lang: t(sources[k], lang=_l),
-                    key="mkt_source",
-                )
-            with d2:
-                search_q = st.text_input(
-                    t("common.search", lang=lang),
-                    placeholder=t("common.search_placeholder", lang=lang),
-                    key="mkt_search",
-                )
-        else:
-            source_choice = "market"
-            search_q = st.text_input(
-                t("common.search", lang=lang),
-                placeholder=t("common.search_placeholder", lang=lang),
-                key="mkt_search",
-            )
+        source_choice, eff_search = render_detail_controls(sources, "mkt_source", "mkt_search", lang)
 
         trading_days_only = True
         if source_choice == "market":
@@ -379,7 +368,6 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
                 key="mkt_trading_days_only",
             )
 
-        eff_search = search_q.strip()
         try:
             if source_choice == "market":
                 detail_df, disp = run_detail_search(
@@ -432,16 +420,15 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
             csv_filename=f"quantberg_market_{source_choice}.csv",
             download_key="mkt_csv_tab",
             date_window=(start_date, end_date),
-            source_label=t(sources[source_choice], lang=lang),
+            source_label=t(sources[source_choice][0], lang=lang),
             lang=lang,
+            table=sources[source_choice][1],
         )
 
     with tab_about:
-        marts_used = ["mart.market_daily"] + (["mart.trade_cube_daily"] if has_cube else [])
-        render_about_data_card(
-            marts=marts_used,
-            date_window=(min_d, max_d),
-            kpi_definitions=[(s.label, s.info_body) for s in kpi_specs],
-            access_note=t("about.access_standard", lang=lang),
+        render_glossary_tab(
+            "market_cube" if has_cube else "market_panic",
+            purpose_tables("market", session.roles),
+            (min_d, max_d),
             lang=lang,
         )

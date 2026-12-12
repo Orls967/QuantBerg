@@ -15,7 +15,7 @@ import streamlit as st
 
 from qb.app.alert_detail import format_alert_detail
 from qb.app.auth import AuthSession
-from qb.app.charts import apply_compact_numeric_axis, apply_monthly_axis_labels
+from qb.app.charts import apply_compact_numeric_axis, apply_monthly_axis_labels, build_tooltip
 from qb.app.data import (
     MAX_DETAIL_ROWS,
     DataAccessError,
@@ -34,13 +34,14 @@ from qb.app.i18n import (
     fmt_idr,
     fmt_month_label,
     fmt_number,
+    fmt_pct,
     get_lang,
     t,
     to_plot_dates,
     translate_columns,
     value_label,
 )
-from qb.app.pages_registry import can_view_aml
+from qb.app.pages_registry import can_view_aml, purpose_tables
 from qb.app.theme import PLOTLY_CONFIG, ThemePalette, render_chart_title, style_figure
 from qb.app.ui import (
     KpiSpec,
@@ -49,9 +50,10 @@ from qb.app.ui import (
     PLOTLY_CLICK_SELECTION,
     chart_widget_key,
     sync_chart_filter,
-    render_about_data_card,
     render_active_filter_chip,
+    render_detail_controls,
     render_downloads_tab_content,
+    render_glossary_tab,
     render_kpi_row,
     render_loading_skeleton,
     render_page_header,
@@ -230,6 +232,9 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         purpose_key="compliance_comp" if is_compliance else "compliance_risk",
     )
     st.info(t("compliance.rls_notice_compliance" if is_compliance else "compliance.rls_notice_risk", lang=lang))
+    if not is_compliance:
+        # Perbaikan 14 B: teks tetap menurut peran login, tanpa angka dan tanpa membaca data alert
+        st.caption(t("compliance.aml_hidden_note", lang=lang))
 
     rules_help = format_alert_rules_help(
         rule_options,
@@ -364,26 +369,29 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
         st.info(t("common.no_data", lang=lang))
     else:
         fig1 = go.Figure()
+        month_totals = summary_df.groupby("year_month")["alerts"].sum().astype(float)
         for idx, rule in enumerate(sorted(summary_df["rule_code"].unique())):
             sub = summary_df[summary_df["rule_code"] == rule]
-            # Label legenda dalam bahasa manusia; kode singkat tetap di hover
-            desc = value_label("alert_rule_short", rule, lang)
+            # Label legenda dan tooltip dalam bahasa manusia; kode aturan hanya di customdata[0] untuk klik
             rule_lbl = value_label("alert_rule", rule, lang)
-            m_lbls = [fmt_month_label(v, data_until=data_until, lang=lang) for v in sub["year_month"]]
             fig1.add_trace(
                 go.Bar(
                     name=rule_lbl,
                     x=to_plot_dates(sub["year_month"]),
                     y=sub["alerts"],
-                    customdata=list(
-                        zip(
-                            [str(rule)] * len(sub),
-                            [fmt_number(v, 0, lang=lang) for v in sub["alerts"]],
-                            [desc] * len(sub),
-                            m_lbls,
-                        )
+                    **build_tooltip(
+                        [
+                            ("tip.month", [fmt_month_label(v, data_until=data_until, lang=lang) for v in sub["year_month"]]),
+                            ("tip.rule", [rule_lbl] * len(sub)),
+                            ("tip.alerts", [fmt_number(v, 0, lang=lang) for v in sub["alerts"]]),
+                            ("tip.alert_share", [
+                                fmt_pct(float(n) / month_totals[ym] if month_totals[ym] else 0.0, 1, lang=lang)
+                                for n, ym in zip(sub["alerts"], sub["year_month"])
+                            ]),
+                        ],
+                        lang,
+                        lead=[str(rule)] * len(sub),
                     ),
-                    hovertemplate="%{customdata[3]}: %{customdata[1]}<br>%{customdata[2]}<extra>" + rule_lbl + "</extra>",
                     marker_color=palette.chart_sequence[idx % len(palette.chart_sequence)],
                 )
             )
@@ -396,8 +404,7 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
             xaxis_type="date",
             legend_position="top",
         )
-        stacked_totals = summary_df.groupby("year_month")["alerts"].sum().astype(float).tolist()
-        apply_compact_numeric_axis(fig1, stacked_totals, axis="y", lang=lang, nticks=5, include_zero=True)
+        apply_compact_numeric_axis(fig1, month_totals.tolist(), axis="y", lang=lang, nticks=5, include_zero=True)
         apply_monthly_axis_labels(fig1, summary_df["year_month"], data_until=data_until, lang=lang, max_ticks=6, palette=palette)
         ev1 = st.plotly_chart(
             fig1,
@@ -430,10 +437,12 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
     tab_detail, tab_dl, tab_about = st.tabs(
         [t("tab.detail_table", lang=lang), t("tab.downloads", lang=lang), t("tab.about_data", lang=lang)]
     )
-    source_labels = {
-        "alerts": "compliance.source_alerts",
-        "summary": "compliance.source_summary",
-        "mismatch": "compliance.source_mismatch",
+    # Ringkasan peran Risiko dihitung dari compliance_alerts ber-RLS, bukan dari compliance_alert_summary
+    summary_table = "mart.compliance_alert_summary" if is_compliance else "mart.compliance_alerts"
+    sources = {
+        "alerts": ("compliance.source_alerts", "mart.compliance_alerts"),
+        "summary": ("compliance.source_summary", summary_table, "mart.compliance_alert_summary"),
+        "mismatch": ("compliance.source_mismatch", "mart.suitability_mismatch"),
     }
     raw_detail = pd.DataFrame()
     csv_bytes: bytes | None = None
@@ -451,20 +460,7 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
                 chip_key="comp_clear_chip",
                 lang=lang,
             )
-        d1, d2 = st.columns([1.6, 1.4])
-        with d1:
-            source_choice = st.selectbox(
-                t("common.table_source", lang=lang),
-                options=list(source_labels.keys()),
-                format_func=lambda k, _l=lang: t(source_labels[k], lang=_l),
-                key="comp_table_source",
-            )
-        with d2:
-            search_q = st.text_input(
-                t("common.search", lang=lang),
-                placeholder=t("common.search_placeholder", lang=lang),
-                key="comp_search",
-            )
+        source_choice, search_q = render_detail_controls(sources, "comp_table_source", "comp_search", lang)
 
         if chart_rule and source_choice == "mismatch":
             st.caption(t("common.chart_filter_not_applicable", lang=lang))
@@ -520,19 +516,17 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
             csv_filename=f"quantberg_compliance_{source_choice}.csv",
             download_key="comp_download_csv_tab",
             date_window=(start_date, end_date),
-            source_label=t(source_labels[source_choice], lang=lang),
+            source_label=t(sources[source_choice][0], lang=lang),
             lang=lang,
+            table=sources[source_choice][1],
         )
 
     with tab_about:
-        marts_used = ["mart.compliance_alerts", "mart.suitability_mismatch"]
-        if is_compliance:
-            marts_used.append("mart.compliance_alert_summary")
-        render_about_data_card(
-            marts=marts_used,
-            date_window=(min_d, max_d),
-            kpi_definitions=[(s.label, s.info_body) for s in kpi_specs],
-            access_note=t("about.access_compliance" if is_compliance else "about.access_risk", lang=lang),
+        variant = "compliance_comp" if is_compliance else "compliance_risk"
+        render_glossary_tab(
+            variant,
+            purpose_tables(variant, session.roles),
+            (min_d, max_d),
             lang=lang,
             extra_note=t("compliance.about_alerts_note", lang=lang),
         )

@@ -109,6 +109,10 @@ class MockGrantEnforcingConn:
         return self
 
     def _dispatch(self, norm: str, params: dict) -> None:
+        if "FROM mart.etl_layer_counts" in norm:
+            self._last_cols = ["layer", "table_name", "row_count"]
+            self._last_rows = [("int", "orders", 1861994), ("edw", "fact_order", 1861994), ("mart", "fee_revenue", 1500)]
+            return
         # 1. Query batas tanggal (min/max) & span batch DQ
         if "AS run_min" in norm:
             self._last_cols = ["total_batches", "run_min", "run_max", "window_min", "window_max"]
@@ -325,10 +329,10 @@ class MockGrantEnforcingConn:
                 ]
                 self._last_rows = [("2025-04", 42000, 39500, 1200, 1300, Decimal("92000000000"), Decimal("1.85"))]
             elif "GROUP BY full_date" in norm:
-                self._last_cols = ["full_date", "orders", "filled_value_idr"]
+                self._last_cols = ["full_date", "orders", "filled_orders", "rejected_orders", "filled_value_idr"]
                 self._last_rows = [
-                    (date(2025, 4, 29), 1500, Decimal("3100000000")),
-                    (date(2025, 4, 30), 1400, Decimal("3200000000")),
+                    (date(2025, 4, 29), 1500, 1425, 35, Decimal("3100000000")),
+                    (date(2025, 4, 30), 1400, 1330, 30, Decimal("3200000000")),
                 ]
             elif "GROUP BY channel_group, asset_class" in norm:
                 self._last_cols = [
@@ -578,12 +582,12 @@ def _make_connector():
 
 def test_streamlit_apptest_all_six_roles_pages_rls_and_state_persistence():
     expected_pages = {
-        "u_exec": ["sources", "overview", "portfolio", "fee", "market"],
-        "u_ops": ["sources", "overview", "market", "pipeline"],
-        "u_finance": ["sources", "overview", "fee"],
-        "u_marketing": ["sources", "portfolio", "fee", "market"],
-        "u_risk": ["sources", "portfolio", "compliance"],
-        "u_compliance": ["sources", "portfolio", "compliance"],
+        "u_exec": ["sources", "etl_process", "overview", "portfolio", "fee", "market"],
+        "u_ops": ["sources", "etl_process", "overview", "market", "pipeline"],
+        "u_finance": ["sources", "etl_process", "overview", "fee"],
+        "u_marketing": ["sources", "etl_process", "portfolio", "fee", "market"],
+        "u_risk": ["sources", "etl_process", "portfolio", "compliance"],
+        "u_compliance": ["sources", "etl_process", "portfolio", "compliance"],
     }
 
     for user, exp_pages in expected_pages.items():
@@ -613,8 +617,8 @@ def test_streamlit_apptest_all_six_roles_pages_rls_and_state_persistence():
             assert not at.exception, f"Exception pada {user} -> {page_key}: {at.exception}"
             assert at.session_state["active_page"] == page_key
             kpi_cards = [m.value for m in at.markdown if 'class="qb-kpi-card' in m.value]
-            # Perbaikan 12: halaman Sumber Data & Alur bersifat penjelasan, tanpa kartu KPI
-            exp_kpis = 0 if page_key == "sources" else 4
+            # Halaman penjelasan (Sumber Data & Model, Proses ETL) tanpa kartu KPI
+            exp_kpis = 0 if page_key in ("sources", "etl_process") else 4
             assert len(kpi_cards) == exp_kpis, f"Jumlah KPI bukan {exp_kpis} di {user}->{page_key}"
 
             # Khusus halaman compliance: verifikasi u_risk tidak pernah menampilkan AML
@@ -642,8 +646,6 @@ def test_streamlit_apptest_all_six_roles_pages_rls_and_state_persistence():
                 "pfc_table_source": (
                     ["cust_conc", "cust_perf", "risk_conc"] if user == "u_compliance" else ["cust_conc", "risk_conc"]
                 ),
-                "fee_mkt_source": ["cohort", "promo"],
-                "ov_source": ["brok", "exec"],
                 "mkt_source": ["cube", "market"],
                 "pl_source": ["batches", "results"],
             }

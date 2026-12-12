@@ -37,7 +37,7 @@ from qb.app.theme import (
     build_theme_cookie_script,
     build_theme_storage_script,
 )
-from qb.app.ui import build_scroll_top_html
+from qb.app.ui import build_scroll_top_html, render_pending_table_info
 
 
 PERSISTED_PREF_KEYS: tuple[str, ...] = ("active_page", "theme", "lang")
@@ -369,6 +369,8 @@ def main() -> None:
         st.session_state["_last_rendered_page"] = selected_page
         st.session_state["_scroll_nonce_seq"] = int(st.session_state.get("_scroll_nonce_seq", 0)) + 1
 
+    # Perbaikan 13 A2: popup info tabel dibuka sebelum isi halaman agar langsung tampil
+    render_pending_table_info()
     view_module = importlib.import_module(f"app.views.{selected_page}")
     view_module.render(session, palette)
 

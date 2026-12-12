@@ -9,11 +9,45 @@ from typing import Any, Callable, Sequence
 import pandas as pd
 import plotly.graph_objects as go
 
-from qb.app.i18n import fmt_compact, fmt_month_label, is_partial_month, to_plot_dates
+from qb.app.i18n import fmt_compact, fmt_month_label, fmt_number, is_partial_month, t, to_plot_dates
 from qb.app.theme import ThemePalette, style_figure
 
 FINISHED_STATUSES_EXCLUDED: tuple[str, ...] = ("RUNNING",)
 OUTLIER_FACTOR = 3.0  # maks > 3x persentil-95 dianggap outlier, sumbu dipotong di P95
+
+
+def build_tooltip(
+    rows: Sequence[tuple[str, Sequence[Any]]],
+    lang: str = "id",
+    lead: Sequence[Any] | None = None,
+    flag: tuple[str, Sequence[bool]] | None = None,
+) -> dict[str, Any]:
+    """Tooltip seragam semua grafik (Perbaikan 13 B1): satu baris "Label: nilai" per data.
+
+    rows: (kunci i18n label, nilai yang sudah diformat per titik). lead: nilai mentah di customdata[0] untuk
+    interaksi klik, tidak ditampilkan. flag: baris "Label: Ya" yang hanya muncul di titik bernilai True.
+    """
+    columns: list[list[Any]] = [list(lead)] if lead is not None else []
+    lines: list[str] = []
+    for key, values in rows:
+        lines.append(f"{t(key, lang=lang)}: %{{customdata[{len(columns)}]}}")
+        columns.append(list(values))
+    template = "<br>".join(lines)
+    if flag is not None:
+        key, marks = flag
+        text = f"<br>{t(key, lang=lang)}: {t('common.yes', lang=lang)}"
+        template += f"%{{customdata[{len(columns)}]}}"
+        columns.append([text if bool(m) else "" for m in marks])
+    return {"customdata": [list(point) for point in zip(*columns)], "hovertemplate": template + "<extra></extra>"}
+
+
+def fmt_signed_pp(value: Any, lang: str = "id") -> str:
+    """Selisih dua rasio sebagai poin persentase bertanda: 0.0123 -> '+1,23 pp' (ID) / '+1.23 pp' (EN)."""
+    if value is None or pd.isna(value):
+        return "-"
+    pts = round(float(value) * 100.0, 2)
+    sign = "+" if pts > 0 else ("-" if pts < 0 else "")
+    return f"{sign}{fmt_number(abs(pts), 2, lang=lang)} pp"
 
 
 @dataclass(frozen=True)

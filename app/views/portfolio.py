@@ -12,7 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from qb.app.auth import AuthSession
-from qb.app.charts import apply_monthly_axis_labels
+from qb.app.charts import apply_monthly_axis_labels, build_tooltip, fmt_signed_pp
 from qb.app.data import (
     DataAccessError,
     detail_total_rows,
@@ -36,7 +36,7 @@ from qb.app.i18n import (
     translate_columns,
     value_label,
 )
-from qb.app.pages_registry import can_access_mart, can_view_aml
+from qb.app.pages_registry import can_access_mart, can_view_aml, purpose_tables
 from qb.app.theme import (
     PLOTLY_CONFIG,
     LINE_DASHES,
@@ -49,8 +49,9 @@ from qb.app.ui import (
     KpiSpec,
     build_kpi_snapshot_note,
     compute_period_delta,
-    render_about_data_card,
+    render_detail_controls,
     render_downloads_tab_content,
+    render_glossary_tab,
     render_kpi_row,
     render_loading_skeleton,
     render_page_header,
@@ -301,11 +302,32 @@ def _render_aggregate_mode(session: AuthSession, palette: ThemePalette, min_d, m
                         dash=LINE_DASHES[idx % len(LINE_DASHES)],
                     ),
                     marker=dict(symbol=MARKER_SYMBOLS[idx % len(MARKER_SYMBOLS)], size=5),
-                    customdata=[fmt_pct(v, 2, is_ratio=True, lang=lang) for v in sub["return_m_median"]],
-                    hovertemplate="%{x|%b %Y}: %{customdata}<extra>" + rp_lbl + "</extra>",
+                    **build_tooltip(
+                        [
+                            ("tip.month", [fmt_month_label(v, data_until=data_until, lang=lang) for v in sub["month_end_date_key"]]),
+                            ("tip.risk_profile", [rp_lbl] * len(sub)),
+                            ("tip.median_return", [fmt_pct(v, 2, is_ratio=True, lang=lang) for v in sub["return_m_median"]]),
+                            ("tip.ihsg_return_m", [fmt_pct(v, 2, is_ratio=True, lang=lang) for v in sub["ihsg_return_m"]]),
+                            ("tip.diff_ihsg", [
+                                fmt_signed_pp(v, lang)
+                                for v in sub["return_m_median"].astype(float) - sub["ihsg_return_m"].astype(float)
+                            ]),
+                            ("tip.customers", [fmt_number(v, 0, lang=lang) for v in sub["customers"]]),
+                            ("tip.p25_p75", [
+                                t(
+                                    "tip.range",
+                                    lang=lang,
+                                    lo=fmt_pct(lo, 2, is_ratio=True, lang=lang),
+                                    hi=fmt_pct(hi, 2, is_ratio=True, lang=lang),
+                                )
+                                for lo, hi in zip(sub["return_m_p25"], sub["return_m_p75"])
+                            ]),
+                        ],
+                        lang,
+                    ),
                 )
             )
-        ihsg_sub = asc_df.groupby("dt_x", as_index=False)["ihsg_return_m"].max().dropna()
+        ihsg_sub = asc_df.groupby(["dt_x", "month_end_date_key"], as_index=False)["ihsg_return_m"].max().dropna()
         if not ihsg_sub.empty:
             ihsg_lbl = t("portfolio.series_ihsg", lang=lang)
             fig1.add_trace(
@@ -315,8 +337,13 @@ def _render_aggregate_mode(session: AuthSession, palette: ThemePalette, min_d, m
                     y=ihsg_sub["ihsg_return_m"].astype(float) * 100.0,
                     mode="lines",
                     line=dict(color=palette.benchmark_color, width=2.2, dash="dash"),
-                    customdata=[fmt_pct(v, 2, is_ratio=True, lang=lang) for v in ihsg_sub["ihsg_return_m"]],
-                    hovertemplate="%{x|%b %Y}: %{customdata}<extra>" + ihsg_lbl + "</extra>",
+                    **build_tooltip(
+                        [
+                            ("tip.month", [fmt_month_label(v, data_until=data_until, lang=lang) for v in ihsg_sub["month_end_date_key"]]),
+                            ("tip.ihsg_return_m", [fmt_pct(v, 2, is_ratio=True, lang=lang) for v in ihsg_sub["ihsg_return_m"]]),
+                        ],
+                        lang,
+                    ),
                 )
             )
         style_figure(
@@ -345,10 +372,8 @@ def _render_aggregate_mode(session: AuthSession, palette: ThemePalette, min_d, m
     csv_bytes: bytes | None = None
 
     with tab_detail:
-        search_q = st.text_input(
-            t("common.search", lang=lang),
-            placeholder=t("common.search_placeholder", lang=lang),
-            key="pf_agg_search",
+        _, search_q = render_detail_controls(
+            {"perf": ("portfolio.source_perf", "mart.portfolio_performance")}, "pf_agg_source", "pf_agg_search", lang
         )
         eff_rp = risk_prof
         try:
@@ -386,15 +411,12 @@ def _render_aggregate_mode(session: AuthSession, palette: ThemePalette, min_d, m
             date_window=(start_date, end_date),
             source_label=t("portfolio.source_perf", lang=lang),
             lang=lang,
+            table="mart.portfolio_performance",
         )
 
     with tab_about:
-        render_about_data_card(
-            marts=["mart.portfolio_performance"],
-            date_window=(min_d, max_d),
-            kpi_definitions=[(s.label, s.info_body) for s in kpi_specs],
-            access_note=t("about.access_standard", lang=lang),
-            lang=lang,
+        render_glossary_tab(
+            "portfolio_perf", purpose_tables("portfolio_perf", session.roles), (min_d, max_d), lang=lang
         )
 
 
@@ -513,32 +535,18 @@ def _render_concentration_mode(session: AuthSession, palette: ThemePalette, min_
         [t("tab.detail_table", lang=lang), t("tab.downloads", lang=lang), t("tab.about_data", lang=lang)]
     )
     sources = {
-        "risk_conc": "portfolio.source_risk_conc",
-        "cust_conc": "portfolio.source_cust_conc",
+        "risk_conc": ("portfolio.source_risk_conc", "mart.risk_concentration"),
+        "cust_conc": ("portfolio.source_cust_conc", "mart.customer_concentration"),
     }
     if can_access_mart(session.roles, "portfolio_performance_customer"):
-        sources["cust_perf"] = "portfolio.source_cust_perf"
+        sources["cust_perf"] = ("portfolio.source_cust_perf", "mart.portfolio_performance_customer")
 
     raw_detail = pd.DataFrame()
     csv_bytes: bytes | None = None
     source_choice = "risk_conc"
 
     with tab_detail:
-        d1, d2 = st.columns([1.6, 1.4])
-        with d1:
-            source_choice = st.selectbox(
-                t("common.table_source", lang=lang),
-                options=list(sources.keys()),
-                format_func=lambda k, _l=lang: t(sources[k], lang=_l),
-                key="pfc_table_source",
-            )
-        with d2:
-            search_q = st.text_input(
-                t("common.search", lang=lang),
-                placeholder=t("common.search_placeholder", lang=lang),
-                key="pfc_search",
-            )
-        eff_search = search_q.strip()
+        source_choice, eff_search = render_detail_controls(sources, "pfc_table_source", "pfc_search", lang)
         try:
             if source_choice == "risk_conc":
                 fetch_fn = lambda q: fetch_risk_concentration(  # noqa: E731
@@ -584,20 +592,16 @@ def _render_concentration_mode(session: AuthSession, palette: ThemePalette, min_
             csv_filename=f"quantberg_portfolio_{source_choice}.csv",
             download_key="pfc_csv_tab",
             date_window=(start_date, end_date),
-            source_label=t(sources[source_choice], lang=lang),
+            source_label=t(sources[source_choice][0], lang=lang),
             lang=lang,
+            table=sources[source_choice][1],
         )
 
     with tab_about:
-        marts_used = ["mart.risk_concentration", "mart.customer_concentration"]
-        if can_access_mart(session.roles, "portfolio_performance_customer"):
-            marts_used.append("mart.portfolio_performance_customer")
-        access_key = "about.access_compliance" if can_view_aml(session.roles) else "about.access_risk"
-        render_about_data_card(
-            marts=marts_used,
-            date_window=(min_d, max_d),
-            kpi_definitions=[(s.label, s.info_body) for s in kpi_specs],
-            access_note=t(access_key, lang=lang),
+        render_glossary_tab(
+            "portfolio_conc_comp" if can_view_aml(session.roles) else "portfolio_conc_risk",
+            purpose_tables("portfolio_conc", session.roles),
+            (min_d, max_d),
             lang=lang,
         )
 

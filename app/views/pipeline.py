@@ -31,6 +31,7 @@ from qb.app.data import (
     resolve_global_freshness,
 )
 from qb.app.i18n import fmt_date, fmt_duration, fmt_number, fmt_pct, get_lang, t, translate_columns, value_label
+from qb.app.pages_registry import purpose_tables
 from qb.app.pipeline_meta import (
     CATCHUP,
     DQ_DIMENSIONS,
@@ -47,8 +48,9 @@ from qb.app.pipeline_meta import (
 from qb.app.theme import ThemePalette, render_chart_title
 from qb.app.ui import (
     KpiSpec,
-    render_about_data_card,
+    render_detail_controls,
     render_downloads_tab_content,
+    render_glossary_tab,
     render_kpi_row,
     render_page_header,
     render_paginated_table_with_csv,
@@ -433,26 +435,16 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
     tab_detail, tab_dl, tab_about = st.tabs(
         [t("tab.detail_table", lang=lang), t("tab.downloads", lang=lang), t("tab.about_data", lang=lang)]
     )
-    sources = {"results": "dq.source_results", "batches": "dq.source_batches"}
+    sources = {
+        "results": ("dq.source_results", "audit.dq_result"),
+        "batches": ("dq.source_batches", "audit.etl_batch"),
+    }
     detail_df = pd.DataFrame()
     csv_bytes: bytes | None = None
     source_choice = "results"
 
     with tab_detail:
-        d1, d2 = st.columns([1.6, 1.4])
-        with d1:
-            source_choice = st.selectbox(
-                t("common.table_source", lang=lang),
-                options=list(sources.keys()),
-                format_func=lambda k, _l=lang: t(sources[k], lang=_l),
-                key="pl_source",
-            )
-        with d2:
-            search_q = st.text_input(
-                t("common.search", lang=lang),
-                placeholder=t("common.search_placeholder", lang=lang),
-                key="pl_search",
-            )
+        source_choice, search_q = render_detail_controls(sources, "pl_source", "pl_search", lang)
         try:
             if source_choice == "results":
                 fetch_fn = lambda q: fetch_dq_results_detail(session.conn, session.roles, min_d, max_d, search=q)  # noqa: E731
@@ -488,15 +480,10 @@ def render(session: AuthSession, palette: ThemePalette) -> None:
             csv_filename=f"quantberg_pipeline_{source_choice}.csv",
             download_key="pl_csv_tab",
             date_window=(min_d, max_d),
-            source_label=t(sources[source_choice], lang=lang),
+            source_label=t(sources[source_choice][0], lang=lang),
             lang=lang,
+            table=sources[source_choice][1],
         )
 
     with tab_about:
-        render_about_data_card(
-            marts=["audit.etl_batch", "audit.dq_result", "mart.pipeline_volume"],
-            date_window=(min_d, max_d),
-            kpi_definitions=[(s.label, s.info_body) for s in kpi_specs],
-            access_note=t("about.access_ops_audit", lang=lang),
-            lang=lang,
-        )
+        render_glossary_tab("pipeline", purpose_tables("pipeline", session.roles), (min_d, max_d), lang=lang)

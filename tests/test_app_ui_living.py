@@ -123,6 +123,7 @@ def test_b4_sidebar_icons_registered_for_all_pages_and_roles():
         "market": ":material/candlestick_chart:",
         "compliance": ":material/gavel:",
         "sources": ":material/hub:",
+        "etl_process": ":material/schema:",
         "pipeline": ":material/account_tree:",
     }
     for p in PAGES:

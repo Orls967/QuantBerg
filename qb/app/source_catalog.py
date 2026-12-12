@@ -1,6 +1,6 @@
-"""Katalog sumber data dan alur lapisan DW untuk halaman "Sumber Data & Alur" (Perbaikan 12 butir 6).
+"""Katalog sumber data dan alur lapisan DW untuk halaman "Sumber Data & Model" (Perbaikan 12 butir 6).
 
-Isi statis dikutip dari laporan (Tabel 18 dan 25), lalu kolom "Masuk ke" dicocokkan dengan kode ETL
+Isi statis dikutip dari laporan (Tabel 24 dan 25), lalu kolom "Masuk ke" dicocokkan dengan kode ETL
 (qb/extract/, sql/etl/). Perbedaan terhadap laporan ditandai komentar "# kode:". Nama sheet Excel
 diambil dari data/reference/master_reference.xlsx. Modul ini tidak membaca data nasabah dan tidak
 mengimpor streamlit. Setiap teks berupa pasangan (ID, EN).
@@ -21,7 +21,7 @@ class SourceEntry:
     source: Text
     kind: Text
     origin: Text      # Asli / Simulasi
-    owner: Text       # Pemilik (PIC)
+    provider: Text    # Penyedia, sama dengan laporan Tabel 24
     fmt: Text
     frequency: Text
     method: Text      # Cara ambil
@@ -33,7 +33,7 @@ SOURCE_CATALOG: tuple[SourceEntry, ...] = (
         source=("qb_oltp (12 tabel operasional)", "qb_oltp (12 operational tables)"),
         kind=("Internal, OLTP", "Internal, OLTP"),
         origin=("Simulasi (generator)", "Simulated (generator)"),
-        owner=("Head of IT / DBA", "Head of IT / DBA"),
+        provider=("Tim TI (DBA)", "IT team (DBA)"),
         fmt=("PostgreSQL 16", "PostgreSQL 16"),
         frequency=("Harian", "Daily"),
         method=(
@@ -58,7 +58,7 @@ SOURCE_CATALOG: tuple[SourceEntry, ...] = (
             "Asli (tarif dan BI-Rate publik), asumsi untuk matriks risiko",
             "Real (public fee schedule and BI-Rate), assumed risk matrix",
         ),
-        owner=("CFO, CRO", "CFO, CRO"),
+        provider=("CFO (fee), CRO (matriks risiko)", "CFO (fees), CRO (risk matrix)"),
         fmt=(
             "XLSX, 3 sheet: bi_rate, fee_schedule, risk_profile_matrix",
             "XLSX, 3 sheets: bi_rate, fee_schedule, risk_profile_matrix",
@@ -74,7 +74,7 @@ SOURCE_CATALOG: tuple[SourceEntry, ...] = (
         source=("File NAB reksa dana (ARK, BNT, LTR)", "Mutual fund NAV files (ARK, BNT, LTR)"),
         kind=("Eksternal mitra, CSV", "External partner, CSV"),
         origin=("Simulasi", "Simulated"),
-        owner=("Manajer investasi", "Fund managers"),
+        provider=("Manajer investasi (ARK, BNT, LTR)", "Investment managers (ARK, BNT, LTR)"),
         fmt=("CSV, 3 format berbeda", "CSV, 3 different formats"),
         frequency=("Harian", "Daily"),
         method=("Parser per manajer investasi", "Parser per fund manager"),
@@ -84,7 +84,7 @@ SOURCE_CATALOG: tuple[SourceEntry, ...] = (
         source=("Harga saham dan IHSG", "Stock prices and IHSG"),
         kind=("Eksternal, API → CSV", "External, API → CSV"),
         origin=("Asli", "Real"),
-        owner=("Data Engineer", "Data Engineer"),
+        provider=("Yahoo Finance (lewat yfinance)", "Yahoo Finance (via yfinance)"),
         fmt=("CSV dari yfinance", "CSV from yfinance"),
         frequency=("Harian (hari bursa)", "Daily (trading days)"),
         method=("yfinance, simpan ke data/raw/prices", "yfinance, saved to data/raw/prices"),
@@ -94,7 +94,7 @@ SOURCE_CATALOG: tuple[SourceEntry, ...] = (
         source=("Kurs USD/IDR", "USD/IDR exchange rate"),
         kind=("Eksternal, REST API", "External, REST API"),
         origin=("Asli", "Real"),
-        owner=("Data Engineer", "Data Engineer"),
+        provider=("Frankfurter (kurs acuan ECB)", "Frankfurter (ECB reference rates)"),
         fmt=("JSON → CSV", "JSON → CSV"),
         frequency=("Hari kerja", "Working days"),
         method=("Frankfurter v1", "Frankfurter v1"),
@@ -107,7 +107,7 @@ CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("source", "sources.col_source"),
     ("kind", "sources.col_kind"),
     ("origin", "sources.col_origin"),
-    ("owner", "sources.col_owner"),
+    ("provider", "sources.col_provider"),
     ("fmt", "sources.col_format"),
     ("frequency", "sources.col_frequency"),
     ("method", "sources.col_method"),
@@ -141,7 +141,7 @@ def build_architecture_dot(fg: str, muted: str, border: str, accent: str, bg_nod
         "edw": "edw\\n(Kimball, galaxy schema)",
         "mart": "mart",
         "app": "Aplikasi Streamlit" if not en else "Streamlit app",
-        "csvout": "Ekspor CSV (Tableau)" if not en else "CSV export (Tableau)",
+        "csvout": "Ekspor CSV" if not en else "CSV export",
         "audit": "audit",
         "airflow": "Airflow qb_daily\\n" + ("jadwal 19.00 WIB" if not en else "schedule 19:00 WIB"),
     }

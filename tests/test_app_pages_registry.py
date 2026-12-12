@@ -13,9 +13,10 @@ from qb.app.pages_registry import (
 
 
 def test_six_pages_registered_in_order():
-    # Perbaikan 12: "sources" paling atas, "pipeline" menggantikan "data_quality" di akhir
+    # Perbaikan 12: "sources" paling atas, "pipeline" di akhir. Perbaikan 13 D4: "etl_process" di urutan kedua
     assert [p.key for p in PAGES] == [
         "sources",
+        "etl_process",
         "overview",
         "portfolio",
         "compliance",
@@ -28,12 +29,12 @@ def test_six_pages_registered_in_order():
 
 def test_allowed_pages_per_role_matches_grants():
     expected = {
-        "r_exec": ["sources", "overview", "portfolio", "fee", "market"],
-        "r_ops": ["sources", "overview", "market", "pipeline"],
-        "r_finance": ["sources", "overview", "fee"],
-        "r_marketing": ["sources", "portfolio", "fee", "market"],
-        "r_risk": ["sources", "portfolio", "compliance"],
-        "r_compliance": ["sources", "portfolio", "compliance"],
+        "r_exec": ["sources", "etl_process", "overview", "portfolio", "fee", "market"],
+        "r_ops": ["sources", "etl_process", "overview", "market", "pipeline"],
+        "r_finance": ["sources", "etl_process", "overview", "fee"],
+        "r_marketing": ["sources", "etl_process", "portfolio", "fee", "market"],
+        "r_risk": ["sources", "etl_process", "portfolio", "compliance"],
+        "r_compliance": ["sources", "etl_process", "portfolio", "compliance"],
     }
     for role, exp_pages in expected.items():
         got = [p.key for p in allowed_pages([role])]
