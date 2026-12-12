@@ -8,3 +8,8 @@ data/out/
 .DS_Store
 .env.local
 exports/~$*
+~$*
+.pytest_cache/
+*.command
+LaporanUTSBI_*.pdf
+gambar_slide/
